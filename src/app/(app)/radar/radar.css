@@ -1,0 +1,31 @@
+/* Renewal radar (also used by the Pipeline side column). Prefix: rd- */
+
+.rd-list li { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 4px 0; border-bottom: 1px solid var(--rule-2); font-size: 12.5px; min-width: 0; }
+.rd-list li:last-child { border-bottom: 0; }
+.rd-list li b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; flex: none; }
+.rd-list .rd-reason { color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.rd-list li em { margin-left: auto; padding-left: 6px; font: 600 14px var(--f-num); font-style: normal; white-space: nowrap; }
+.rd-list li em.over { color: var(--red-ink); }
+.rd-list li em.today { color: var(--ink); }
+
+.rd-layout { display: grid; grid-template-columns: minmax(0, 500px) minmax(0, 1fr); gap: 22px; align-items: start; margin-bottom: 22px; }
+.rd-field { padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.rd-field .label { text-align: center; }
+.rd-list-lg li { min-height: 38px; font-size: 13.5px; padding: 6px 12px; }
+.rd-list-lg li em { font-size: 15px; }
+.rd-list-lg li b { max-width: 40%; }
+
+.rd-tbl td { padding: 8px 10px; }
+.rd-tbl .rd-n { width: 34px; }
+.rd-tbl td.rd-why b { font-weight: 600; }
+.rd-tbl td.rd-why small { white-space: normal; max-width: 52ch; }
+.rd-kind { display: inline-flex; align-items: center; gap: 5px; font: 600 11px var(--f-label); letter-spacing: 0.06em; text-transform: uppercase; color: var(--mute); }
+.rd-kind i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.rd-due .due { display: block; }
+.rd-due small { font: 600 12px var(--f-num); }
+.rd-action { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 190px; }
+.rd-action .msg { font-size: 12.5px; padding: 6px 8px; }
+.rd-deal-link { font-weight: 600; color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
+.rd-wait { font-size: 12px; color: var(--mute); }
+
+@media (max-width: 1180px) { .rd-layout { grid-template-columns: minmax(0, 1fr); } }

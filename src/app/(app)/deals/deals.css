@@ -1,0 +1,119 @@
+/* Deal detail + new deal. Prefix: dd- */
+
+.dd-head { align-items: flex-start; }
+.dd-head h1 { max-width: 30ch; }
+.dd-sub { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-top: 6px; font-size: 13.5px; }
+.dd-acct { font-weight: 600; color: var(--green); text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; transition: text-decoration-color 150ms ease; }
+@media (hover: hover) and (pointer: fine) { .dd-acct:hover { text-decoration-color: var(--green); } }
+.dd-head .actions { align-self: center; }
+
+.dd-thread { margin: 4px 0 14px; }
+.dd-furniture { margin-bottom: 18px; }
+.dd-furniture .due { display: block; margin-top: 2px; }
+
+.dd-note { display: block; font-size: 12.5px; color: var(--mute); margin-top: 2px; }
+.dd-value { font-size: 18px; }
+.dd-msg-link { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.dd-pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Forms */
+.dd-form { gap: 10px; }
+.dd-form > .btn { align-self: flex-start; }
+.dd-move { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; align-items: start; }
+.dd-move > form { min-width: 0; }
+@media (max-width: 1360px) { .dd-move { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 860px) { .dd-move { grid-template-columns: minmax(0, 1fr); } }
+.dd-fs { border: 0; margin: 0; padding: 0; min-width: 0; }
+.dd-fs legend { font: 700 13px var(--f-label); letter-spacing: 0.06em; text-transform: uppercase; padding: 0 0 8px; border-bottom: 1px solid var(--rule-2); width: 100%; margin-bottom: 10px; }
+
+/* Ball picker: radios drawn as the balls themselves */
+.dd-balls { border: 0; margin: 0; padding: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.dd-balls legend { font: 600 11px var(--f-label); letter-spacing: 0.1em; text-transform: uppercase; color: var(--mute); padding: 0; margin-bottom: 6px; }
+.dd-balls label { cursor: pointer; border-radius: 50%; padding: 3px; display: grid; transition: transform 160ms var(--ease-out); }
+.dd-balls label .ball { width: 24px; height: 24px; font-size: 13px; }
+.dd-balls label:active { transform: scale(0.92); }
+.dd-balls label:has(input:checked) { box-shadow: 0 0 0 2px var(--gold); }
+.dd-balls label:has(input:focus-visible) { outline: 2px solid var(--green); outline-offset: 2px; }
+.dd-ball-name { font: 600 12.5px var(--f-label); color: var(--ink); margin-left: 4px; }
+
+/* THIS OVER, broadcast size */
+.dd-over-big .over { gap: 7px; }
+.dd-over-big .ball { width: 32px; height: 32px; font-size: 17px; border-width: 1.5px; }
+.dd-over-big .ball.dot::before { width: 7px; height: 7px; }
+
+/* Timeline */
+.dd-timeline { padding: 0 12px; max-height: 520px; overflow-y: auto; }
+.dd-timeline li > div { min-width: 0; }
+.dd-timeline b { font-weight: 600; font-size: 13px; }
+.dd-timeline p { font-size: 13px; overflow-wrap: anywhere; }
+.dd-timeline small { display: block; font-size: 11.5px; color: var(--mute); }
+
+/* Proposals */
+.dd-props li { padding: 10px 12px; border-bottom: 1px solid var(--rule-2); display: flex; flex-direction: column; gap: 3px; }
+.dd-props li.old { color: var(--mute); }
+.dd-prop-top { display: flex; align-items: center; gap: 8px; }
+.dd-prop-top b { font-size: 16px; }
+.dd-prop-total { font-size: 16px; margin-left: auto; }
+.dd-props small { font-size: 12px; color: var(--mute); }
+.dd-props details summary { font: 600 12px var(--f-label); color: var(--green); cursor: pointer; width: max-content; }
+.dd-prop-lines { width: 100%; border-collapse: collapse; margin-top: 4px; font-size: 12.5px; }
+.dd-prop-lines td { padding: 3px 0; border-bottom: 1px solid var(--rule-2); }
+.dd-prop-lines td.r { text-align: right; padding-left: 8px; white-space: nowrap; }
+.dd-approve { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; align-items: flex-start; }
+.dd-lines { display: flex; flex-direction: column; gap: 6px; }
+.dd-lines-h, .dd-line { display: grid; grid-template-columns: minmax(0, 1fr) 46px 78px 28px; gap: 5px; align-items: center; }
+.dd-lines-h span { font: 600 10.5px var(--f-label); letter-spacing: 0.1em; text-transform: uppercase; color: var(--mute); }
+.dd-line .input { height: 32px; padding: 0 7px; font-size: 13px; }
+.dd-line .icon-btn { color: var(--mute); }
+@media (hover: hover) and (pointer: fine) { .dd-line .icon-btn:hover:not(:disabled) { color: var(--red-ink); background: var(--red-tint); } }
+.dd-line .icon-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.dd-lines > .btn { align-self: flex-start; }
+.dd-prop-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.dd-total { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.dd-total b { font-size: 22px; }
+
+/* Stage history */
+.dd-history li { padding: 8px 12px; border-bottom: 1px solid var(--rule-2); display: flex; flex-direction: column; gap: 1px; font-size: 13px; }
+.dd-history li:last-child { border-bottom: 0; }
+.dd-history li > span { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.dd-history svg { width: 13px; height: 13px; color: var(--mute-2); }
+.dd-history b { font-weight: 600; }
+.dd-history small { font: 600 11.5px var(--f-num); color: var(--mute); }
+
+/* Handover */
+.dd-handover .panel-h .dd-late { color: #ff7a88; }
+.dd-meter { display: flex; flex-direction: column; gap: 8px; }
+.dd-meter-bar { display: flex; align-items: center; gap: 3px; }
+.dd-meter-bar i { width: 34px; height: 8px; background: var(--rule-2); border: 1px solid var(--rule); }
+.dd-meter-bar i.on { background: var(--green); border-color: var(--green); }
+.dd-meter-n { margin-left: 8px; font: 600 12.5px var(--f-label); color: var(--mute); }
+.dd-meter-n.all { color: var(--ok); }
+.gate.dd-checks { border: 1px solid var(--rule-2); border-radius: var(--r); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.dd-checks li { border-bottom: 1px solid var(--rule-2); }
+@media (max-width: 860px) { .gate.dd-checks { grid-template-columns: minmax(0, 1fr); } }
+.dd-packet { border: 1px solid var(--rule-2); border-radius: var(--r); }
+.dd-decide { border-top: 1px solid var(--rule-2); padding-top: 12px; }
+
+/* POC */
+.dd-poc-head { margin-bottom: 6px; }
+.dd-poc-head b { font-size: 16px; }
+.dd-poc .gate { border: 1px solid var(--rule-2); border-radius: var(--r); }
+.dd-poc .gate li { padding: 6px 10px; font-size: 13px; }
+
+/* New deal */
+.dd-new { max-width: 920px; }
+.dd-new-sec { padding: 14px; }
+.dd-new-sec + .dd-new-sec { border-top: 1px solid var(--rule-2); }
+.dd-new-sec h2 { font: 700 15px var(--f-label); margin-bottom: 10px; }
+.dd-new-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 14px; border-top: 1px solid var(--rule); background: var(--paper-2); }
+.dd-seg-radio label { height: 28px; padding: 0 10px; display: flex; align-items: center; gap: 6px; font-size: 12.5px; border-right: 1px solid var(--rule); cursor: pointer; }
+.dd-seg-radio label:last-child { border-right: 0; }
+.dd-seg-radio label:has(input:checked) { background: var(--black); color: #fff; }
+.dd-seg-radio label:has(input:focus-visible) { outline: 2px solid var(--gold); outline-offset: -2px; }
+.dd-seg-radio label:has(input:checked) .call-mark { border-color: #fff; }
+.dd-seg-radio label:has(input:checked) .call-mark.commit { background: #fff; }
+.dd-seg-radio label:has(input:checked) .call-mark.best { background: linear-gradient(90deg, #fff 50%, transparent 50%); }
+.seg button[aria-pressed="true"] .call-mark { border-color: #fff; }
+.seg button[aria-pressed="true"] .call-mark.commit { background: #fff; }
+.seg button[aria-pressed="true"] .call-mark.best { background: linear-gradient(90deg, #fff 50%, transparent 50%); }
+.dd-hint { font-size: 12px; color: var(--mute); }

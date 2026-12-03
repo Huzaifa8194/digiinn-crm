@@ -1,0 +1,15 @@
+/* Your account */
+
+.ac-notice { margin-bottom: 14px; }
+.ac-mfa { display: flex; align-items: center; gap: 12px; padding: 12px; border-bottom: 1px solid var(--rule-2); }
+.ac-mfa-mark { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--ok); color: #fff; }
+.ac-mfa-mark svg { width: 18px; height: 18px; }
+.ac-mfa b { display: block; font: 700 15px var(--f-label); }
+.ac-mfa small { color: var(--mute); font-size: 12.5px; }
+.ac-left { display: flex; align-items: baseline; gap: 6px; padding: 12px 12px 0; }
+.ac-left .num { font-size: 30px; line-height: 1; }
+.ac-left.low .num { color: var(--red-ink); }
+.ac-left span { color: var(--mute); font-size: 13px; }
+.ac-codes .codes { font-size: 15px; }
+.ac-session { align-items: flex-start; }
+.ac-session .tag { margin-left: 6px; vertical-align: 1px; }

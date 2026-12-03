@@ -1,0 +1,71 @@
+/* Pipeline. Prefix: pl- */
+
+.pl-main { min-width: 0; }
+
+/* Filters: label inside the control, like a broadcast caption */
+.pl-filters { gap: 8px; }
+.pl-dd { position: relative; display: inline-flex; align-items: center; }
+.pl-dd > span { position: absolute; left: 9px; top: 50%; translate: 0 -50%; font-size: 12.5px; color: var(--mute); pointer-events: none; }
+.pl-filters .pl-dd .select { padding-left: calc(9px + var(--lbl, 6ch)); max-width: 260px; }
+.pl-dd:first-of-type { --lbl: 6.2ch; }
+.pl-dd:nth-of-type(2) { --lbl: 10.6ch; }
+.pl-filters .seg a { color: var(--ink); transition: background-color 150ms ease, color 150ms ease; }
+.pl-filters .seg a:not([aria-current="true"]) { color: var(--mute); }
+.pl-filters .seg a:not([aria-current="true"]) .call-mark { border-color: var(--mute-2); }
+@media (hover: hover) and (pointer: fine) { .pl-filters .seg a:not([aria-current="true"]):hover { background: var(--paper-2); color: var(--ink); } }
+.pl-filters .seg a[aria-current="true"] { color: #fff; }
+.pl-filters .seg a[aria-current="true"] .call-mark { border-color: #fff; }
+.pl-filters .seg a[aria-current="true"] .call-mark.commit { background: #fff; }
+.pl-filters .seg a[aria-current="true"] .call-mark.best { background: linear-gradient(90deg, #fff 50%, transparent 50%); }
+.pl-check { font-size: 12.5px; height: 30px; padding: 0 4px; }
+.pl-summary { margin-left: auto; font: 500 12px var(--f-label); color: var(--mute); white-space: nowrap; }
+.pl-summary b { font: 600 14px var(--f-num); color: var(--ink); }
+
+/* Table */
+.pl-tbl { font-size: 13px; }
+.pl-tbl th a { gap: 3px; }
+.pl-tbl th a svg { width: 11px; height: 11px; color: #a3aca5; flex: none; }
+.pl-tbl th[aria-sort] a { color: var(--ink); }
+.pl-tbl th[aria-sort] a svg { color: var(--ink); }
+@media (hover: hover) and (pointer: fine) { .pl-tbl th a:hover { color: var(--ink); } }
+.pl-tbl th.r a { flex-direction: row-reverse; }
+.pl-tbl td { padding: 7px 8px; }
+.pl-tbl th { padding: 0 8px; }
+.pl-tbl td b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-acct { min-width: 130px; max-width: 190px; }
+.pl-acct b { max-width: 180px; }
+.pl-deal { min-width: 150px; max-width: 230px; }
+.pl-deal b { max-width: 220px; }
+.pl-deal .tag { margin-top: 3px; }
+.pl-tbl td small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.pl-stage { font: 600 12.5px var(--f-label); min-width: 76px; }
+.pl-trigger b, .pl-next b { max-width: 160px; font-size: 12.5px; }
+.pl-trigger, .pl-next { min-width: 110px; }
+.pl-tbl td .due { display: block; margin-top: 1px; }
+.pl-tbl .money { font-size: 14.5px; }
+/* Whole-row link: show focus on the row the keyboard is on */
+.pl-tbl tr.row-link:focus-within { outline: 2px solid var(--gold); outline-offset: -2px; }
+.pl-tbl tr.row-link a.cover:focus-visible { outline: none; }
+.pl-tbl tr.row-link { cursor: pointer; }
+.pl-legend { margin-left: auto; }
+.pl-link { color: var(--green); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+
+/* Side column */
+.pl-open { display: inline-flex; align-items: center; gap: 1px; }
+.pl-open svg { width: 14px; height: 14px; }
+.pl-wheel { display: flex; justify-content: center; margin: 6px 0 4px; }
+.pl-rope { text-align: center; margin-bottom: 6px; }
+.pl-more { margin-top: 6px; }
+.pl-wheel-legend { margin-top: 8px; }
+.pl-ho { color: inherit; transition: background-color 150ms ease; }
+@media (hover: hover) and (pointer: fine) { .pl-ho:hover { background: var(--paper-2); } }
+.pl-ho svg { width: 16px; height: 16px; color: var(--mute-2); }
+.pl-ho-body { min-width: 0; }
+.pl-ho-body small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-clock { font-weight: 600; }
+.pl-late { color: var(--red-ink) !important; font-weight: 700; }
+
+@media (max-width: 860px) {
+  .pl-summary { margin-left: 0; width: 100%; }
+  .pl-legend { margin-left: 0; }
+}

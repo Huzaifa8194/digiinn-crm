@@ -1,0 +1,24 @@
+/* Today: the signed-in person's day, most urgent first */
+.today-date { font: 700 14px var(--f-label); color: var(--ink); letter-spacing: 0.02em; }
+.today-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.today-grid .panel.urgent .panel-h { background: var(--red); }
+.today-grid .panel.urgent .panel-h .aside { color: #fff; opacity: 0.8; }
+.day-row { position: relative; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-bottom: 1px solid var(--rule-2); transition: background-color 120ms ease; }
+.day-row:last-child { border-bottom: 0; }
+.day-row.is-late { background: var(--red-tint); }
+@media (hover: hover) and (pointer: fine) { .day-row:hover { background: #f7f9f3; } .day-row.is-late:hover { background: var(--red-tint); } }
+.day-main { min-width: 0; flex: 1; }
+.day-main b { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.day-main b .num { color: var(--mute); font-weight: 600; margin-right: 2px; }
+.day-main small { display: block; font-size: 12px; color: var(--mute); margin-top: 2px; overflow-wrap: anywhere; }
+.day-main small .num { color: var(--ink); }
+.day-main small .health, .day-main small .kind { font-size: 12px; }
+.day-main a.cover::after { content: ""; position: absolute; inset: 0; }
+.day-end { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; position: relative; pointer-events: none; }
+.day-end .clock .clock-v { font-size: 20px; }
+.panel-foot { padding: 9px 12px; border-top: 1px solid var(--rule-2); font-size: 12.5px; color: var(--mute); background: var(--paper-2); position: relative; }
+@media (max-width: 1180px) { .today-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 520px) {
+  .day-row { flex-direction: column; align-items: stretch; }
+  .day-end { flex-direction: row; align-items: center; justify-content: space-between; }
+}
