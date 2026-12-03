@@ -23,10 +23,7 @@ Over plain `http://` on the LAN the session cookie can't carry the `Secure` flag
 
 ## Deploy on Vercel (later)
 
-1. Create a Neon Postgres database; set `DATABASE_URL` (app role, least privilege), `CRM_ENC_KEY` and `CRM_INTAKE_SECRET` (generate new ones; never reuse the local ones) in Vercel → Settings → Environment Variables.
-2. Run migrations once from a PC with a migration role: `DATABASE_URL=… npx drizzle-kit migrate`.
-3. Create the first admin with a one-off script (no demo seed in production).
-4. Turn on Vercel Deployment Protection for previews. See [SECURITY.md](SECURITY.md).
+Step by step in [docs/NEON.md](docs/NEON.md): `npm run db:migrate`, the least-privilege `crm_app` role (`scripts/neon-roles.sql`), `npm run db:admin` for the first admin (no demo seed in production), then the Vercel environment variables. See also [SECURITY.md](SECURITY.md).
 
 ## Stack
 

@@ -10,7 +10,9 @@
     "setup": "node scripts/setup.mjs",
     "seed": "tsx scripts/seed.ts",
     "db:generate": "drizzle-kit generate",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "db:migrate": "tsx --env-file=.env.local scripts/migrate.ts",
+    "db:admin": "tsx --env-file=.env.local scripts/create-admin.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.1",
