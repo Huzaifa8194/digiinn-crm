@@ -12,7 +12,8 @@ import { drizzle } from "drizzle-orm/neon-serverless";
 import { migrate } from "drizzle-orm/neon-serverless/migrator";
 import ws from "ws";
 
-const url = process.env.DATABASE_URL_MIGRATE || process.env.DATABASE_URL;
+const url =
+  process.env.DATABASE_URL_MIGRATE || process.env.DATABASE_URL_UNPOOLED || process.env.POSTGRES_URL_NON_POOLING || process.env.DATABASE_URL;
 if (!url) {
   console.error("Set DATABASE_URL (or DATABASE_URL_MIGRATE) in .env.local first. See docs/NEON.md.");
   process.exit(1);

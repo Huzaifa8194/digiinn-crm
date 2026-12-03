@@ -19,7 +19,8 @@ function arg(name: string): string | undefined {
   return i > -1 ? process.argv[i + 1] : undefined;
 }
 
-const url = process.env.DATABASE_URL_MIGRATE || process.env.DATABASE_URL;
+const url =
+  process.env.DATABASE_URL_MIGRATE || process.env.DATABASE_URL_UNPOOLED || process.env.POSTGRES_URL_NON_POOLING || process.env.DATABASE_URL;
 const email = arg("email")?.trim().toLowerCase();
 const name = arg("name")?.trim();
 if (!url) {

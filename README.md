@@ -23,7 +23,7 @@ Over plain `http://` on the LAN the session cookie can't carry the `Secure` flag
 
 ## Deploy on Vercel (later)
 
-Step by step in [docs/NEON.md](docs/NEON.md): `npm run db:migrate`, the least-privilege `crm_app` role (`scripts/neon-roles.sql`), `npm run db:admin` for the first admin (no demo seed in production), then the Vercel environment variables. See also [SECURITY.md](SECURITY.md).
+Step by step in [docs/VERCEL.md](docs/VERCEL.md) (Neon details in [docs/NEON.md](docs/NEON.md)): `npm run db:migrate`, the least-privilege `crm_app` role (`scripts/neon-roles.sql`), `npm run db:admin` for the first admin (no demo seed in production), then the Vercel environment variables. See also [SECURITY.md](SECURITY.md).
 
 ## Stack
 

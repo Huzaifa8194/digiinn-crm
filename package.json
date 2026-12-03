@@ -11,8 +11,8 @@
     "seed": "tsx scripts/seed.ts",
     "db:generate": "drizzle-kit generate",
     "typecheck": "tsc --noEmit",
-    "db:migrate": "tsx --env-file=.env.local scripts/migrate.ts",
-    "db:admin": "tsx --env-file=.env.local scripts/create-admin.ts"
+    "db:migrate": "tsx --env-file-if-exists=.env.local --env-file-if-exists=.env.vercel scripts/migrate.ts",
+    "db:admin": "tsx --env-file-if-exists=.env.local --env-file-if-exists=.env.vercel scripts/create-admin.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.1",
