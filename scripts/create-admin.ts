@@ -19,12 +19,17 @@ function arg(name: string): string | undefined {
   return i > -1 ? process.argv[i + 1] : undefined;
 }
 
+// `vercel env pull` writes "[SENSITIVE]" instead of the value for Sensitive variables; skip those.
+const usable = (v?: string) => (v && v.startsWith("postgres") ? v : undefined);
 const url =
-  process.env.DATABASE_URL_MIGRATE || process.env.DATABASE_URL_UNPOOLED || process.env.POSTGRES_URL_NON_POOLING || process.env.DATABASE_URL;
+  usable(process.env.DATABASE_URL_MIGRATE) ||
+  usable(process.env.DATABASE_URL_UNPOOLED) ||
+  usable(process.env.POSTGRES_URL_NON_POOLING) ||
+  usable(process.env.DATABASE_URL);
 const email = arg("email")?.trim().toLowerCase();
 const name = arg("name")?.trim();
 if (!url) {
-  console.error("Set DATABASE_URL in .env.local first. See docs/NEON.md.");
+  console.error("No usable database URL. Copy the unpooled connection string from Neon (Connect, pooling off) into .env.local as DATABASE_URL_MIGRATE=... See docs/VERCEL.md step 4.");
   process.exit(1);
 }
 if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || !name) {

@@ -24,19 +24,20 @@ Save both in your password manager. **Never change `CRM_ENC_KEY` afterwards**: e
 
 ## 4. Create the tables and your admin (from your PC, once)
 
-In `digin-crm`:
+Vercel hides Sensitive variables from `vercel env pull` (you get `[SENSITIVE]`), so take the connection string from Neon directly:
 
-```
-npx vercel login
-npx vercel link
-npx vercel env pull .env.vercel --environment=production
-npm run db:migrate
-npm run db:admin -- --email you@digiinn360.com --name "Your Name"
-```
+1. Neon console (or Vercel → Storage → your database → **Open in Neon**) → **Connect** → turn **Connection pooling off** → copy the string (host without `-pooler`).
+2. Add it to `digin-crm/.env.local` on its own line (don't paste it into chat):
+   ```
+   DATABASE_URL_MIGRATE=postgresql://neondb_owner:...@ep-xxx.region.aws.neon.tech/neondb?sslmode=require
+   ```
+3. In the **digin-crm** folder (not digin-3):
+   ```
+   npm run db:migrate
+   npm run db:admin -- --email you@digiinn360.com --name "Your Name"
+   ```
 
-`.env.vercel` is git-ignored. The scripts read it and use the **unpooled** Neon URL. `db:admin` prints a temporary password once.
-
-No CLI? Copy the unpooled connection string from Neon (Connect → pooling off), put `DATABASE_URL_MIGRATE=<it>` in `.env.local`, and run the last two commands.
+`db:admin` prints a temporary password once. Your local dev server keeps using the local demo database; only these two scripts read `DATABASE_URL_MIGRATE`.
 
 ## 5. Deploy
 

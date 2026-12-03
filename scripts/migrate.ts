@@ -12,10 +12,15 @@ import { drizzle } from "drizzle-orm/neon-serverless";
 import { migrate } from "drizzle-orm/neon-serverless/migrator";
 import ws from "ws";
 
+// `vercel env pull` writes "[SENSITIVE]" instead of the value for Sensitive variables; skip those.
+const usable = (v?: string) => (v && v.startsWith("postgres") ? v : undefined);
 const url =
-  process.env.DATABASE_URL_MIGRATE || process.env.DATABASE_URL_UNPOOLED || process.env.POSTGRES_URL_NON_POOLING || process.env.DATABASE_URL;
+  usable(process.env.DATABASE_URL_MIGRATE) ||
+  usable(process.env.DATABASE_URL_UNPOOLED) ||
+  usable(process.env.POSTGRES_URL_NON_POOLING) ||
+  usable(process.env.DATABASE_URL);
 if (!url) {
-  console.error("Set DATABASE_URL (or DATABASE_URL_MIGRATE) in .env.local first. See docs/NEON.md.");
+  console.error("No usable database URL. Copy the unpooled connection string from Neon (Connect, pooling off) into .env.local as DATABASE_URL_MIGRATE=... See docs/VERCEL.md step 4.");
   process.exit(1);
 }
 
