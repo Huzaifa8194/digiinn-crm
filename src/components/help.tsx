@@ -16,15 +16,18 @@ export function PageGuide({
   art,
   lead,
   points,
+  compact,
 }: {
   id: string;
   title: string;
   art: React.ReactNode;
   lead: React.ReactNode;
   points?: React.ReactNode[];
+  /** One slim row: small picture, title and lead, points inline. For busy working screens. */
+  compact?: boolean;
 }) {
   return (
-    <GuideFrame id={id} title={title} art={art}>
+    <GuideFrame id={id} title={title} art={art} compact={compact}>
       <h2>{title}</h2>
       <p>{lead}</p>
       {points && points.length > 0 && (

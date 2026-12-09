@@ -15,6 +15,7 @@
     "db:admin": "tsx --env-file-if-exists=.env.local --env-file-if-exists=.env.vercel scripts/create-admin.ts"
   },
   "dependencies": {
+    "@dnd-kit/core": "^6.3.1",
     "@electric-sql/pglite": "^0.6.1",
     "@neondatabase/serverless": "^1.2.2",
     "@node-rs/argon2": "^2.2.2",

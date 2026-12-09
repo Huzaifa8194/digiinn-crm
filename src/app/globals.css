@@ -585,3 +585,16 @@ dialog.tour[open] { display: grid; }
 .enrol-qr .qr { width: 160px; height: 160px; background: #fff; border: 1px solid var(--rule); border-radius: 6px; padding: 6px; }
 .enrol-done { display: flex; flex-direction: column; gap: 12px; margin-top: 18px; max-width: 420px; }
 .auth-card form .btn.lg { align-self: flex-start; min-width: 200px; }
+
+/* Score strip: keep it on one line by dropping the least important figures on smaller screens */
+@media (max-width: 1360px) { .strip .st-worm { display: none; } }
+@media (max-width: 1140px) { .strip .st-rate { display: none; } }
+@media (max-width: 980px) { .strip .st-left { display: none; } }
+
+/* Compact page guide: one slim row for busy working screens */
+.guide-card.compact { padding: 10px 16px 10px 10px; gap: 14px; margin-bottom: 14px; }
+.guide-card.compact .guide-art svg { width: 84px; height: auto; }
+.guide-card.compact h2 { font-size: 16px; margin-bottom: 2px; }
+.guide-card.compact p { font-size: 13.5px; }
+.guide-card.compact ul { margin-top: 6px; gap: 4px 18px; }
+.guide-card.compact li { font-size: 13px; }

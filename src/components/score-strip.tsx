@@ -29,7 +29,7 @@ export function ScoreStrip({ chase }: { chase: Chase }) {
           {pct}% done · PKR {short(needed)} still to sign
         </span>
       </div>
-      <div className="st">
+      <div className="st st-rate">
         <span className="l">Signed per week lately</span>
         <span className="v">
           {short(runRate)}
@@ -45,19 +45,14 @@ export function ScoreStrip({ chase }: { chase: Chase }) {
         </span>
         <span className={`status-badge ${onTrack ? "ok" : "behind"}`}>{onTrack ? "On track" : `Behind by ${short(gap)} a week`}</span>
       </div>
-      <div className="st">
+      <div className="st st-left">
         <span className="l">Weeks left</span>
         <span className="v">{weeksLeft}</span>
         <span className="s">until {quarter.label} ends</span>
       </div>
-      <div className="st" style={{ borderRight: 0 }}>
+      <div className="st st-worm" style={{ borderRight: 0 }}>
         <span className="l">Progress, week by week</span>
         <Worm worm={worm} target={target} weeks={quarter.weeks} />
-      </div>
-      <div className="end">
-        <span className="demo-tag" title="All records are synthetic until real data is imported">
-          DEMO DATA
-        </span>
       </div>
     </header>
   );

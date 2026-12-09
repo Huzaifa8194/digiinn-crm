@@ -37,7 +37,19 @@ function useFlag(key: string): [boolean, (v: boolean) => void] {
  * The interactive frame of a page guide (hide / show, remembered per person).
  * Use <PageGuide> from "@/components/help"; it renders the points on the server.
  */
-export function GuideFrame({ id, title, art, children }: { id: string; title: string; art: React.ReactNode; children: React.ReactNode }) {
+export function GuideFrame({
+  id,
+  title,
+  art,
+  children,
+  compact,
+}: {
+  id: string;
+  title: string;
+  art: React.ReactNode;
+  children: React.ReactNode;
+  compact?: boolean;
+}) {
   const [hidden, setHidden] = useFlag(`dg-help:${id}`);
   if (hidden) {
     return (
@@ -48,7 +60,7 @@ export function GuideFrame({ id, title, art, children }: { id: string; title: st
     );
   }
   return (
-    <section className="guide-card" aria-label={`About this page: ${title}`}>
+    <section className={`guide-card${compact ? " compact" : ""}`} aria-label={`About this page: ${title}`}>
       <div className="guide-art" aria-hidden>
         {art}
       </div>
