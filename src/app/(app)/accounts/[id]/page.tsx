@@ -49,6 +49,8 @@ import {
 } from "@/lib/data/accounts";
 import {
   logAccountTouchAction,
+  deleteAccountAction,
+  deleteContactAction,
   saveContactAction,
   updateAccountAction,
   updateHealthAction,
@@ -317,6 +319,28 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
                 </label>
               </div>
             </SheetForm>
+          )}
+          {user.role === "admin" && (
+            <ActionForm
+              action={deleteAccountAction}
+              submit="Delete client"
+              pending="Deleting…"
+              tone="danger"
+              inline
+              confirm={{
+                title: `Delete ${a.name}?`,
+                body: (
+                  <ul>
+                    <li>Only for a client added by mistake, like a duplicate.</li>
+                    <li>It works only while the client has no deals or projects.</li>
+                    <li>Its people and notes are removed with it. This can&apos;t be undone.</li>
+                  </ul>
+                ),
+                confirmLabel: "Yes, delete this client",
+              }}
+            >
+              <input type="hidden" name="id" value={a.id} />
+            </ActionForm>
           )}
           <SheetForm
             trigger={
@@ -763,9 +787,25 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
                         )}
                       </div>
                       {canContacts && (
-                        <SheetForm trigger="Edit" triggerTone="sm ghost" title={`Edit ${c.name}`} action={saveContactAction} submit="Save changes" tone="primary">
-                          <ContactFields c={c} accountId={a.id} />
-                        </SheetForm>
+                        <div className="row" style={{ gap: 4 }}>
+                          <SheetForm trigger="Edit" triggerTone="sm ghost" title={`Edit ${c.name}`} action={saveContactAction} submit="Save changes" tone="primary">
+                            <ContactFields c={c} accountId={a.id} />
+                          </SheetForm>
+                          <ActionForm
+                            action={deleteContactAction}
+                            submit="Remove"
+                            pending="Removing…"
+                            tone="sm ghost"
+                            inline
+                            confirm={{
+                              title: `Remove ${c.name}?`,
+                              body: <p>They leave this client&apos;s list of people. Use this if they left the company or were added by mistake. This can&apos;t be undone.</p>,
+                              confirmLabel: "Yes, remove them",
+                            }}
+                          >
+                            <input type="hidden" name="contactId" value={c.id} />
+                          </ActionForm>
+                        </div>
                       )}
                     </div>
                   ))

@@ -54,6 +54,7 @@ import {
   AddSocItem,
   DeliveredForm,
   FindingStatus,
+  FindingFix,
   GoForm,
   RemoveAssignment,
   RetestForm,
@@ -475,6 +476,7 @@ function Problems({ d }: { d: EngDetail }) {
                       <small className="num mute block">
                         {f.code} · found {fmtDate(f.reportedAt)}
                       </small>
+                      <FindingFix id={e.id} today={today} finding={{ id: f.id, code: f.code, title: f.title, severity: f.severity, reportedAt: String(f.reportedAt) }} />
                     </td>
                     <td>
                       <FindingStatus id={e.id} findingId={f.id} status={f.status} code={f.code} />

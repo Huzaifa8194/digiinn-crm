@@ -1,7 +1,10 @@
 "use client";
 
-import { useActionState, useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { useActionState, useEffect, useRef, useState } from "react";
+import { useKeptAction } from "@/components/keep-form";
+import { NumberInput } from "@/components/number-input";
+import { parseAmount } from "@/lib/numbers";
+import { Pencil, Plus, Trash2, X } from "lucide-react";
 import { Envelope, FileText, NotePencil, Phone, PhoneSlash, Signature, UsersThree, type Icon } from "@phosphor-icons/react";
 import {
   acceptHandover,
@@ -9,6 +12,9 @@ import {
   changeCall,
   changeStage,
   createProposal,
+  deleteDeal,
+  deleteTouch,
+  updateDealDetails,
   logTouch,
   rejectHandover,
   saveHandover,
@@ -208,10 +214,10 @@ export function CallForm({ dealId, call }: { dealId: string; call: Call }) {
 /* ---------- Next step ---------- */
 
 export function NextStepForm({ dealId, nextStep, due }: { dealId: string; nextStep: string; due: string | null }) {
-  const [state, run] = useActionState(updateNextStep, undefined);
+  const [state, run, , ref] = useKeptAction(updateNextStep);
   useFeedback(state);
   return (
-    <form action={run} className="stack dd-form">
+    <form ref={ref} action={run} className="stack dd-form">
       <input type="hidden" name="dealId" value={dealId} />
       <label className="field">
         <span>
@@ -247,12 +253,12 @@ const KIND_ICON: Record<string, Icon> = {
 const BALL_ORDER: Ball[] = [".", "1", "2", "4", "6", "W"];
 
 export function TouchForm({ dealId }: { dealId: string }) {
-  const [state, run] = useActionState(logTouch, undefined);
+  const [state, run, , ref] = useKeptAction(logTouch);
   useFeedback(state);
   const [kind, setKind] = useState("email");
   const [ball, setBall] = useState<Ball>("1");
   return (
-    <form action={run} className="stack dd-form">
+    <form ref={ref} action={run} className="stack dd-form">
       <input type="hidden" name="dealId" value={dealId} />
       <fieldset className="dd-fs-plain">
         <legend>What happened?</legend>
@@ -322,7 +328,7 @@ export function ProposalForm({
   nextVersion: number;
   isAdmin: boolean;
 }) {
-  const [state, run] = useActionState(createProposal, undefined);
+  const [state, run, , ref] = useKeptAction(createProposal);
   useFeedback(state);
   const [open, setOpen] = useState(false);
   const [cur, setCur] = useState<Currency>(currency);
@@ -351,14 +357,14 @@ export function ProposalForm({
       </div>
     );
 
-  const subtotal = lines.reduce((s, l) => s + (Number(l.amount) || 0), 0);
-  const disc = Math.min(100, Math.max(0, Number(discount) || 0));
+  const subtotal = lines.reduce((s, l) => s + (parseAmount(l.amount) || 0), 0);
+  const disc = Math.min(100, Math.max(0, parseAmount(discount) || 0));
   const total = subtotal * (1 - disc / 100);
   const needsApproval = disc > DISCOUNT_LIMIT && !isAdmin;
   const update = (id: number, k: keyof Omit<LineRow, "id">, v: string) => setLines((ls) => ls.map((l) => (l.id === id ? { ...l, [k]: v } : l)));
 
   return (
-    <form action={run} className="stack dd-form panel-b">
+    <form ref={ref} action={run} className="stack dd-form panel-b">
       <input type="hidden" name="dealId" value={dealId} />
       <p className="next-hint" style={{ marginTop: 0 }}>
         List what the client is paying for. The total becomes the deal&apos;s value.
@@ -373,8 +379,8 @@ export function ProposalForm({
         {lines.map((l, i) => (
           <div key={l.id} className="dd-line">
             <input className="input" name="item" aria-label={`Line ${i + 1}: what it is`} value={l.item} maxLength={160} onChange={(e) => update(l.id, "item", e.target.value)} placeholder="Website security test" />
-            <input className="input" name="days" aria-label={`Line ${i + 1}: days of work (optional)`} inputMode="decimal" value={l.days} onChange={(e) => update(l.id, "days", e.target.value)} />
-            <input className="input" name="amount" aria-label={`Line ${i + 1}: price`} inputMode="decimal" value={l.amount} onChange={(e) => update(l.id, "amount", e.target.value)} />
+            <span className="num-cell"><NumberInput name="days" aria-label={`Line ${i + 1}: days of work (optional)`} value={l.days} onValueChange={(t) => update(l.id, "days", t)} /></span>
+            <span className="num-cell"><NumberInput name="amount" aria-label={`Line ${i + 1}: price`} unit={cur} placeholder="3,000,000" value={l.amount} onValueChange={(t) => update(l.id, "amount", t)} /></span>
             <button
               type="button"
               className="icon-btn"
@@ -418,11 +424,11 @@ export function ProposalForm({
         </label>
         <label className="field">
           <span>Exchange rate (PKR per {cur})</span>
-          <input className="input" name="fxRate" inputMode="decimal" value={cur === "PKR" ? "1" : rate} readOnly={cur === "PKR"} onChange={(e) => setRate(e.target.value)} />
+          <NumberInput name="fxRate" value={cur === "PKR" ? "1" : rate} readOnly={cur === "PKR"} onValueChange={setRate} />
         </label>
         <label className="field">
           <span>Discount %</span>
-          <input className="input" name="discountPct" inputMode="decimal" value={discount} onChange={(e) => setDiscount(e.target.value)} aria-describedby={`disc-${dealId}`} />
+          <NumberInput name="discountPct" value={discount} onValueChange={setDiscount} aria-describedby={`disc-${dealId}`} />
         </label>
         <label className="field">
           <span>Price valid until</span>
@@ -435,7 +441,7 @@ export function ProposalForm({
         <b className="num">
           {cur} {short(total)}
         </b>
-        {cur !== "PKR" && <span className="mute small">≈ PKR {short(total * (Number(rate) || 0))}</span>}
+        {cur !== "PKR" && <span className="mute small">≈ PKR {short(total * (parseAmount(rate) || 0))}</span>}
       </p>
       {disc > DISCOUNT_LIMIT && (
         <p className={`msg ${needsApproval ? "warn" : "info"}`} id={`disc-${dealId}`}>
@@ -517,14 +523,14 @@ function readPacket(form: HTMLFormElement): Packet {
 }
 
 export function HandoverForm({ dealId, data }: { dealId: string; data: Packet }) {
-  const [state, run] = useActionState(saveHandover, undefined);
+  const [state, run, , ref] = useKeptAction(saveHandover, "always");
   useFeedback(state);
   const [live, setLive] = useState<Packet>(data);
   const checks = packetChecks(live);
   const missing = checks.filter((c) => !c.done);
   const ready = missing.length === 0;
   return (
-    <form action={run} className="stack dd-form" onChange={(e) => setLive(readPacket(e.currentTarget))}>
+    <form ref={ref} action={run} className="stack dd-form" onChange={(e) => setLive(readPacket(e.currentTarget))}>
       <input type="hidden" name="dealId" value={dealId} />
       <PacketMeter checks={checks} />
 
@@ -549,7 +555,7 @@ export function HandoverForm({ dealId, data }: { dealId: string; data: Packet })
           </label>
           <label className="field">
             <span>Free re-checks included</span>
-            <input className="input" type="number" min={0} max={10} name="retestsIncluded" defaultValue={data.retestsIncluded ?? ""} />
+            <NumberInput integer name="retestsIncluded" defaultValue={data.retestsIncluded ?? ""} placeholder="0 to 10" />
             <small className="dd-hint">How many times we re-check their fixes at no extra cost.</small>
           </label>
           <label className="field">
@@ -734,5 +740,219 @@ export function DecideHandover({ dealId, client }: { dealId: string; client: str
         </form>
       )}
     </div>
+  );
+}
+
+/* ---------- Fixing mistakes ---------- */
+
+export type DealEditable = {
+  id: string;
+  ref: string;
+  title: string;
+  value: string;
+  currency: Currency;
+  fxRate: string;
+  expectedClose: string | null;
+  ownerId: string | null;
+  budgetHolder: string | null;
+  procurementRoute: string | null;
+  effortDays: string | null;
+  triggerFramework: string | null;
+  triggerDeadline: string | null;
+  tenderNumber: string | null;
+  isTender: boolean;
+};
+
+const fmtMoney = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+
+/** "Edit details" button and sheet: fix the name, price, owner and dates typed when the deal was made. */
+export function EditDealDetails({ deal, owners }: { deal: DealEditable; owners: { id: string; name: string }[] }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [state, run, , ref] = useKeptAction(updateDealDetails, "always");
+  useFeedback(state);
+  const [cur, setCur] = useState<Currency>(deal.currency);
+  const [rate, setRate] = useState(fmtMoney.format(Number(deal.fxRate)));
+  useEffect(() => {
+    if (state?.ok) dialog.current?.close();
+  }, [state]);
+  return (
+    <>
+      <button type="button" className="btn sm" onClick={() => dialog.current?.showModal()}>
+        <Pencil strokeWidth={1.75} width={14} height={14} aria-hidden />
+        Edit details
+      </button>
+      <dialog ref={dialog} className="sheet" aria-label="Edit deal details">
+        <div className="sheet-h">
+          <h2>Edit deal details</h2>
+          <button type="button" className="icon-btn" aria-label="Close" onClick={() => dialog.current?.close()}>
+            <X strokeWidth={1.75} width={16} height={16} />
+          </button>
+        </div>
+        <div className="sheet-b">
+          <p className="sheet-intro">Fix anything typed wrongly. To change the step or how sure you are, use “Update this deal”.</p>
+          <form ref={ref} action={run} className="stack dd-form" noValidate>
+            <input type="hidden" name="dealId" value={deal.id} />
+            <div className="form-grid">
+              <label className="field full">
+                <span>Deal name (required)</span>
+                <input className="input" name="title" defaultValue={deal.title} required minLength={3} maxLength={160} />
+              </label>
+              <label className="field">
+                <span>Price</span>
+                <NumberInput name="value" unit={cur} defaultValue={fmtMoney.format(Number(deal.value))} />
+              </label>
+              <label className="field">
+                <span>Currency</span>
+                <select
+                  className="select"
+                  name="currency"
+                  value={cur}
+                  onChange={(e) => {
+                    const c = e.target.value as Currency;
+                    setCur(c);
+                    setRate(String(FX_DEFAULT[c]));
+                  }}
+                >
+                  {CURRENCIES.map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </select>
+              </label>
+              {cur !== "PKR" && (
+                <label className="field">
+                  <span>Exchange rate (PKR per {cur})</span>
+                  <NumberInput name="fxRate" value={rate} onValueChange={setRate} />
+                </label>
+              )}
+              <label className="field">
+                <span>Owner</span>
+                <select className="select" name="ownerId" defaultValue={deal.ownerId ?? ""}>
+                  {!deal.ownerId && <option value="">Pick someone</option>}
+                  {owners.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                <span>Expected to sign by</span>
+                <input className="input" type="date" name="expectedClose" defaultValue={deal.expectedClose ?? ""} />
+              </label>
+              <label className="field">
+                <span>Size of the work (days)</span>
+                <NumberInput name="effortDays" defaultValue={deal.effortDays ? String(Number(deal.effortDays)) : ""} />
+              </label>
+              <label className="field">
+                <span>Who holds the budget</span>
+                <input className="input" name="budgetHolder" defaultValue={deal.budgetHolder ?? ""} maxLength={120} />
+              </label>
+              <label className="field">
+                <span>How they buy</span>
+                <input className="input" name="procurementRoute" defaultValue={deal.procurementRoute ?? ""} maxLength={120} />
+              </label>
+              <label className="field">
+                <span>Rule or standard behind it</span>
+                <input className="input" name="triggerFramework" defaultValue={deal.triggerFramework ?? ""} maxLength={120} />
+              </label>
+              <label className="field">
+                <span>Their deadline</span>
+                <input className="input" type="date" name="triggerDeadline" defaultValue={deal.triggerDeadline ?? ""} />
+              </label>
+              {deal.isTender && (
+                <label className="field">
+                  <span>Tender number</span>
+                  <input className="input" name="tenderNumber" defaultValue={deal.tenderNumber ?? ""} maxLength={80} />
+                </label>
+              )}
+            </div>
+            <FormMsg state={state} />
+            <div className="row">
+              <SubmitButton className="btn dark">Save changes</SubmitButton>
+              <button type="button" className="btn ghost" onClick={() => dialog.current?.close()}>
+                Cancel
+              </button>
+            </div>
+          </form>
+        </div>
+      </dialog>
+    </>
+  );
+}
+
+/** Delete a deal made by mistake. Asks for the deal's reference so it can't happen by accident. */
+export function DeleteDeal({ dealId, dealRef, title }: { dealId: string; dealRef: string; title: string }) {
+  const [state, run] = useActionState(deleteDeal, undefined);
+  useFeedback(state);
+  const [typed, setTyped] = useState("");
+  const [open, setOpen] = useState(false);
+  if (!open)
+    return (
+      <button type="button" className="btn sm danger" onClick={() => setOpen(true)}>
+        <Trash2 strokeWidth={1.75} width={14} height={14} aria-hidden />
+        Delete deal
+      </button>
+    );
+  const ok = typed.trim().toUpperCase() === dealRef.toUpperCase();
+  return (
+    <form action={run} className="stack dd-form dd-delete">
+      <input type="hidden" name="dealId" value={dealId} />
+      <label className="field">
+        <span>
+          To delete it, type <b className="num">{dealRef}</b>
+        </span>
+        <input className="input" name="confirmRef" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" autoFocus />
+        <small className="dd-hint">Only for mistakes, like a duplicate or the wrong client. If the client said no, move it to Lost instead.</small>
+      </label>
+      <FormMsg state={state} />
+      <div className="row">
+        <ConfirmSubmit
+          title={`Delete “${title}”?`}
+          disabled={!ok}
+          pendingText="Deleting…"
+          confirmLabel="Yes, delete it for good"
+          body={
+            <ul>
+              <li>The deal, its contact history, proposals and handover form are removed.</li>
+              <li>It disappears from the Deals board and the sales forecast.</li>
+              <li>The activity record keeps a note that you deleted it.</li>
+              <li>This can&apos;t be undone.</li>
+            </ul>
+          }
+        >
+          Delete deal
+        </ConfirmSubmit>
+        <button
+          type="button"
+          className="btn ghost"
+          onClick={() => {
+            setOpen(false);
+            setTyped("");
+          }}
+        >
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** Small bin button on a logged contact, for one logged by mistake. */
+export function DeleteTouch({ touchId, label }: { touchId: string; label: string }) {
+  const [state, run] = useActionState(deleteTouch, undefined);
+  useFeedback(state);
+  return (
+    <form action={run} className="dd-touch-del">
+      <input type="hidden" name="touchId" value={touchId} />
+      <ConfirmSubmit
+        className="icon-btn ghost-del"
+        title={`Remove this ${label.toLowerCase()}?`}
+        pendingText="…"
+        confirmLabel="Yes, remove it"
+        body={<p>Use this if it was logged by mistake. It leaves the contact history and the recent-contact balls. This can&apos;t be undone.</p>}
+      >
+        <Trash2 strokeWidth={1.75} width={14} height={14} aria-label={`Remove this ${label.toLowerCase()}`} />
+      </ConfirmSubmit>
+    </form>
   );
 }

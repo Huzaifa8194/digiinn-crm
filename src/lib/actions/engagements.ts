@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { z } from "zod";
 import { num } from "@/lib/numbers";
 import { getDb, schema } from "@/db";
@@ -387,6 +387,68 @@ export async function setFindingStatusAction(_: EngFormState, form: FormData): P
   } as const;
   const [word, then] = WORDS[status.data];
   return { ok: `${f.code} is now "${word}".`, next: then, at: Date.now() };
+}
+
+/** Fix a problem logged with a typo: its code, summary, severity or date found. */
+export async function editFindingAction(_: EngFormState, form: FormData): Promise<EngFormState> {
+  const g = await guard(form.get("id"), { cap: "findings" });
+  if ("error" in g) return { error: g.error };
+  const fid = uuid.safeParse(form.get("findingId"));
+  if (!fid.success) return { error: "That problem isn't on this project any more. Reload the page." };
+  const p = findingSchema.safeParse({ code: str(form, "code"), title: str(form, "title"), severity: str(form, "severity"), reportedAt: str(form, "reportedAt") });
+  if (!p.success) return { error: firstIssue(p.error) };
+  if (dayNum(p.data.reportedAt) > dayNum(todayIso())) return { error: "The date found can't be in the future. Pick today or an earlier day." };
+  const db = await getDb();
+  const [dup] = await db
+    .select({ id: schema.findings.id })
+    .from(schema.findings)
+    .where(and(eq(schema.findings.engagementId, g.eng.id), eq(schema.findings.code, p.data.code), ne(schema.findings.id, fid.data)))
+    .limit(1);
+  if (dup) return { error: `${p.data.code} is already used on this project. Pick another code.` };
+  const res = await db
+    .update(schema.findings)
+    .set(p.data)
+    .where(and(eq(schema.findings.id, fid.data), eq(schema.findings.engagementId, g.eng.id)))
+    .returning({ id: schema.findings.id });
+  if (!res.length) return { error: "That problem isn't on this project any more. Reload the page." };
+  await audit({
+    actorId: g.user.id,
+    actorEmail: g.user.email,
+    action: "finding.edit",
+    entityType: "finding",
+    entityId: fid.data,
+    fields: ["code", "title", "severity", "reportedAt"],
+    detail: `${g.eng.ref} ${p.data.code}`,
+    ...(await requestMeta()),
+  });
+  done(g.eng.id, ["/radar"]);
+  return { ok: `${p.data.code} updated.`, at: Date.now() };
+}
+
+/** Delete a problem logged by mistake (a duplicate, the wrong project). A real problem the client fixed is marked Fixed instead. */
+export async function deleteFindingAction(_: EngFormState, form: FormData): Promise<EngFormState> {
+  const g = await guard(form.get("id"), { cap: "findings" });
+  if ("error" in g) return { error: g.error };
+  const fid = uuid.safeParse(form.get("findingId"));
+  if (!fid.success) return { error: "That problem isn't on this project any more. Reload the page." };
+  const db = await getDb();
+  const [f] = await db
+    .delete(schema.findings)
+    .where(and(eq(schema.findings.id, fid.data), eq(schema.findings.engagementId, g.eng.id)))
+    .returning({ id: schema.findings.id, code: schema.findings.code, severity: schema.findings.severity });
+  if (!f) return { error: "That problem was already deleted. Reload the page." };
+  await audit({
+    actorId: g.user.id,
+    actorEmail: g.user.email,
+    action: "finding.delete",
+    entityType: "finding",
+    entityId: f.id,
+    fields: ["code", "title", "severity"],
+    detail: `${g.eng.ref} ${f.code} (${f.severity})`,
+    ...(await requestMeta()),
+  });
+  done(g.eng.id, ["/radar"]);
+  return { ok: `${f.code} deleted.`, next: "It no longer counts toward this project's open problems.", at: Date.now() };
 }
 
 /* ----------------------------------------------------------------------------

@@ -1,6 +1,8 @@
 "use client";
 
 import { useActionState, useEffect, useRef, useState } from "react";
+import { useKeptAction } from "@/components/keep-form";
+import { NumberInput } from "@/components/number-input";
 import Link from "next/link";
 import {
   ArrowCounterClockwise,
@@ -222,7 +224,7 @@ export function AddPerson({ fresh, autoOpen }: { fresh: boolean; autoOpen: boole
 }
 
 function CreateForm({ onDone }: { onDone: () => void }) {
-  const [state, run] = useActionState(createUserAction, undefined);
+  const [state, run, , ref] = useKeptAction(createUserAction);
   const [role, setRole] = useState<Role>("sales");
   useFeedback(state);
   if (state?.temp) {
@@ -240,7 +242,7 @@ function CreateForm({ onDone }: { onDone: () => void }) {
     );
   }
   return (
-    <form action={run} className="stack" noValidate>
+    <form ref={ref} action={run} className="stack" noValidate>
       <p className="pa-intro">
         <UserCirclePlus size={22} weight="duotone" aria-hidden />
         Give a colleague their own sign-in. You&apos;ll get a one-time password to hand to them.
@@ -268,7 +270,7 @@ function CreateForm({ onDone }: { onDone: () => void }) {
         </label>
         <label className="field">
           <span>Days a week they work</span>
-          <input className="input" name="capacityDays" type="number" min={0} max={7} step={0.5} defaultValue={5} inputMode="decimal" />
+          <NumberInput name="capacityDays" defaultValue="5" />
           <span className="next-hint">Used for the team schedule. Half days are fine, like 4.5.</span>
         </label>
       </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import { useKeptAction } from "@/components/keep-form";
 import { WarningCircle, CheckCircle, Eye, EyeSlash, Copy, DownloadSimple, CircleNotch } from "@phosphor-icons/react";
 import type { FormState } from "@/lib/auth/actions";
 import { notify, useFeedback } from "./feedback";
@@ -48,9 +49,10 @@ function PasswordInput({ name, autoComplete, minLength }: { name: string; autoCo
 }
 
 export function LoginForm({ action }: { action: Action }) {
-  const [state, run, pending] = useActionState(action, undefined);
+  // Keeps the email after a wrong password; passwords are never put back.
+  const [state, run, pending, ref] = useKeptAction(action);
   return (
-    <form action={run} noValidate>
+    <form ref={ref} action={run} noValidate>
       <Message state={state} />
       <label className="field">
         <span>Work email</span>

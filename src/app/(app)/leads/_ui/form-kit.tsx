@@ -1,8 +1,9 @@
 "use client";
 
-import { useActionState, useEffect, useRef, type ReactNode } from "react";
+import { useActionState, useLayoutEffect, useRef, type ReactNode } from "react";
 import { XIcon } from "@phosphor-icons/react";
 import { Message } from "@/components/auth-forms";
+import { restoreForm } from "@/components/keep-form";
 import { ConfirmSubmit, NextHint, SubmitButton, useFeedback, type ActionResult } from "@/components/feedback";
 
 export type Action = (s: ActionResult, f: FormData) => Promise<ActionResult>;
@@ -29,21 +30,7 @@ type FormProps = {
   onOk?: () => void;
 };
 
-/** Puts back what the person typed after React resets the form, so an error never wipes their work. */
-function restore(form: HTMLFormElement, data: FormData) {
-  for (const el of Array.from(form.elements)) {
-    if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) || !el.name) continue;
-    const vals = data.getAll(el.name).map(String);
-    if (el instanceof HTMLInputElement) {
-      if (el.type === "hidden" || el.type === "file" || el.type === "submit" || el.type === "button") continue;
-      if (el.type === "checkbox" || el.type === "radio") {
-        if (!el.disabled) el.checked = vals.includes(el.value);
-        continue;
-      }
-    }
-    if (vals.length) el.value = vals[0];
-  }
-}
+const restore = restoreForm;
 
 /**
  * One form with complete feedback: the button shows progress and can't be double-pressed,
@@ -57,7 +44,7 @@ export function ActionForm({ action, children, submit, pending: pendingLabel, to
   const typed = useRef<FormData | null>(null);
   useFeedback(state);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!state) return;
     if (state.error) {
       if (ref.current && typed.current) restore(ref.current, typed.current);

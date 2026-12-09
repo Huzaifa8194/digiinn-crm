@@ -13,6 +13,7 @@ import { PageGuide, Term, Visibility } from "@/components/help";
 import { Illo } from "@/components/illustrations";
 import { karachiDate } from "../../_ui/clock";
 import { ActionForm } from "../../_ui/form-kit";
+import { NumberInput } from "@/components/number-input";
 import { ConvertSummary } from "./summary";
 import "../../_ui/kit.css";
 import "../../leads.css";
@@ -275,7 +276,7 @@ export default async function ConvertPage({ params }: { params: Promise<{ id: st
             </label>
             <label className="field">
               <span>Rough value (0 is fine for now)</span>
-              <input className="input num" name="value" type="number" min={0} step="any" defaultValue={0} inputMode="decimal" />
+              <NumberInput className="input num" name="value" defaultValue="0" placeholder="e.g. 3,000,000 or 3M" />
             </label>
             <label className="field">
               <span>Currency</span>
@@ -288,7 +289,7 @@ export default async function ConvertPage({ params }: { params: Promise<{ id: st
             </label>
             <label className="field">
               <span>Exchange rate (only if not PKR)</span>
-              <input className="input num" name="fxRate" type="number" min={0} step="any" defaultValue={1} inputMode="decimal" />
+              <NumberInput className="input num" name="fxRate" defaultValue="1" />
               <small className="next-hint">How many rupees one dollar, dirham or riyal is worth today. Ignored for PKR.</small>
             </label>
           </div>

@@ -896,3 +896,141 @@ export async function openRenewalDeal(_: ActionState, form: FormData): Promise<A
     hrefLabel: `Open ${created.ref}`,
   };
 }
+
+/* ---------- Fixing mistakes: edit details, delete a contact, delete the deal ---------- */
+
+const DealDetails = z.object({
+  dealId: uuid,
+  title: z.string().trim().min(3, "give the deal a short name of at least 3 characters").max(160),
+  value: money,
+  currency: z.enum(CURRENCIES),
+  fxRate: fx,
+  expectedClose: optDate,
+  ownerId: uuid,
+  budgetHolder: optText(120),
+  procurementRoute: optText(120),
+  effortDays: z.union([z.literal(""), num(z.number().min(0).max(9999))]),
+  triggerFramework: optText(120),
+  triggerDeadline: optDate,
+  tenderNumber: optText(80),
+});
+
+/** Edit what was typed when the deal was created (name, price, owner, dates). Step and confidence have their own forms. */
+export async function updateDealDetails(_: ActionState, form: FormData): Promise<ActionState> {
+  const user = await requireUser();
+  requireCan(user, "dealEdit");
+  const keys = Object.keys(DealDetails.shape) as (keyof typeof DealDetails.shape)[];
+  const raw: Record<string, string> = Object.fromEntries(keys.map((k) => [k, get(form, k)]));
+  if (raw.currency === "PKR") raw.fxRate = "1";
+  const p = DealDetails.safeParse(raw);
+  if (!p.success)
+    return {
+      error: firstIssue(p.error, {
+        title: "the deal name",
+        value: "the price",
+        fxRate: "the exchange rate",
+        ownerId: "who owns it",
+        effortDays: "the size of the work",
+        expectedClose: "the expected signing date",
+      }),
+    };
+  const v = p.data;
+  const deal = await loadDeal(v.dealId);
+  if (!deal) return { error: "This deal no longer exists." };
+  const db = await getDb();
+  const [owner] = await db
+    .select({ id: schema.users.id })
+    .from(schema.users)
+    .where(and(eq(schema.users.id, v.ownerId), eq(schema.users.active, true), inArray(schema.users.role, ["sales", "admin"])))
+    .limit(1);
+  if (!owner) return { error: "Pick an owner from the list: they must be an active sales person or admin." };
+
+  const next = {
+    title: v.title,
+    value: v.value.toFixed(2),
+    currency: v.currency,
+    fxRate: v.currency === "PKR" ? "1" : v.fxRate.toFixed(4),
+    expectedClose: v.expectedClose,
+    ownerId: v.ownerId,
+    budgetHolder: v.budgetHolder,
+    procurementRoute: v.procurementRoute,
+    effortDays: v.effortDays === "" ? null : v.effortDays.toFixed(1),
+    triggerFramework: v.triggerFramework,
+    triggerDeadline: v.triggerDeadline,
+    tenderNumber: v.tenderNumber,
+  };
+  const before = deal as unknown as Record<string, unknown>;
+  const changed = (Object.keys(next) as (keyof typeof next)[]).filter((k) => {
+    const a = before[k] ?? null;
+    const b = next[k] ?? null;
+    return a === null || b === null ? a !== b : Number.isNaN(Number(a)) || Number.isNaN(Number(b)) ? String(a) !== String(b) : Number(a) !== Number(b);
+  });
+  if (!changed.length) return { ok: "Nothing changed.", next: "Everything matches what was already saved." };
+  await db.update(schema.deals).set({ ...next, updatedAt: new Date() }).where(eq(schema.deals.id, v.dealId));
+  await audit({ actorId: user.id, actorEmail: user.email, action: "deal.edit", entityType: "deal", entityId: v.dealId, fields: changed, ...(await requestMeta()) });
+  refresh(v.dealId);
+  return { ok: "Deal details saved.", next: "The Deals board and forecast use the new details straight away." };
+}
+
+/** Remove a contact that was logged by mistake. Your own, or anyone's if you're an admin. */
+export async function deleteTouch(_: ActionState, form: FormData): Promise<ActionState> {
+  const user = await requireUser();
+  requireCan(user, "dealEdit");
+  const id = uuid.safeParse(get(form, "touchId"));
+  if (!id.success) return { error: "We couldn't tell which contact to remove. Refresh the page and try again." };
+  const db = await getDb();
+  const [t] = await db.select().from(schema.touches).where(eq(schema.touches.id, id.data)).limit(1);
+  if (!t) return { error: "That contact was already removed." };
+  if (t.kind === "stage") return { error: "Step changes are history and can't be removed. Move the deal to the right step instead." };
+  if (user.role !== "admin" && t.userId !== user.id) return { error: "You can only remove contacts you logged yourself. Ask an admin to remove this one." };
+  await db.delete(schema.touches).where(eq(schema.touches.id, t.id));
+  await audit({
+    actorId: user.id,
+    actorEmail: user.email,
+    action: "deal.touch_delete",
+    entityType: "deal",
+    entityId: t.dealId ?? t.id,
+    fields: ["kind", "ball", "note"],
+    ...(await requestMeta()),
+  });
+  if (t.dealId) refresh(t.dealId);
+  if (t.accountId) revalidatePath(`/accounts/${t.accountId}`);
+  return { ok: "Contact removed.", next: "The recent-contact balls and history no longer show it." };
+}
+
+/**
+ * Delete a deal created by mistake (a duplicate, the wrong client). Its contacts, proposals and handover go with it.
+ * Not once Delivery has opened a project from it: mark it Lost instead, so the project keeps its history.
+ */
+export async function deleteDeal(_: ActionState, form: FormData): Promise<ActionState> {
+  const user = await requireUser();
+  requireCan(user, "dealEdit");
+  const id = uuid.safeParse(get(form, "dealId"));
+  if (!id.success) return { error: "We couldn't tell which deal this is. Refresh the page and try again." };
+  const deal = await loadDeal(id.data);
+  if (!deal) return { error: "This deal was already deleted." };
+  if (user.role !== "admin" && deal.ownerId !== user.id) return { error: "Only the deal's owner or an admin can delete it." };
+  if (get(form, "confirmRef").trim().toUpperCase() !== deal.ref.toUpperCase())
+    return { error: `Type the deal's reference (${deal.ref}) to confirm you mean this one.` };
+  const db = await getDb();
+  const [eng] = await db.select({ id: schema.engagements.id }).from(schema.engagements).where(eq(schema.engagements.dealId, deal.id)).limit(1);
+  if (deal.handover === "accepted" || eng)
+    return { error: "A project was opened from this deal, so it can't be deleted. If it was a mistake, move it to Lost instead." };
+  await db.transaction(async (tx) => {
+    await tx.update(schema.leads).set({ dealId: null }).where(eq(schema.leads.dealId, deal.id));
+    await tx.delete(schema.stageEvents).where(and(eq(schema.stageEvents.entityType, "deal"), eq(schema.stageEvents.entityId, deal.id)));
+    await tx.delete(schema.deals).where(eq(schema.deals.id, deal.id));
+  });
+  await audit({
+    actorId: user.id,
+    actorEmail: user.email,
+    action: "deal.delete",
+    entityType: "deal",
+    entityId: deal.id,
+    fields: ["ref", "title", "value", "stage"],
+    ...(await requestMeta()),
+  });
+  refresh(undefined, true);
+  revalidatePath(`/accounts/${deal.accountId}`);
+  redirect("/pipeline?flash=deal-deleted");
+}

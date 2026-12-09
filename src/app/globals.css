@@ -598,3 +598,9 @@ dialog.tour[open] { display: grid; }
 .guide-card.compact p { font-size: 13.5px; }
 .guide-card.compact ul { margin-top: 6px; gap: 4px 18px; }
 .guide-card.compact li { font-size: 13px; }
+
+/* Number boxes: how a typed amount was read ("Reads as PKR 3,000,000"), or why it couldn't be. */
+.num-read { display: block; margin-top: 4px; font-size: 12px; line-height: 1.35; color: var(--mute, #6b7280); font-variant-numeric: tabular-nums; }
+.num-read.bad { color: var(--red, #b42318); }
+.input[aria-invalid="true"] { border-color: var(--red, #b42318); }
+.num-cell { display: flex; flex-direction: column; min-width: 0; }

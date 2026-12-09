@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { useState } from "react";
+import { useKeptAction } from "@/components/keep-form";
+import { NumberInput } from "@/components/number-input";
 import { Briefcase, Buildings, CalendarCheck, CurrencyCircleDollar, Gavel, Handshake, Package, PlusCircle, Storefront, type Icon } from "@phosphor-icons/react";
 import { createDeal } from "@/lib/actions/deals";
 import { LINES, PRODUCTS, type DealType, type Line } from "@/lib/stages";
@@ -45,7 +47,7 @@ export function NewDealForm({
   me: string;
   presetAccount?: string;
 }) {
-  const [state, run] = useActionState(createDeal, undefined);
+  const [state, run, , ref] = useKeptAction(createDeal);
   useFeedback(state);
   const [mode, setMode] = useState<"existing" | "new">(accounts.length ? "existing" : "new");
   const [type, setType] = useState<DealType>("service");
@@ -56,7 +58,7 @@ export function NewDealForm({
   const effectiveLine: Line = type === "product" ? "product" : line;
 
   return (
-    <form action={run} className="dd-new" noValidate>
+    <form ref={ref} action={run} className="dd-new" noValidate>
       {/* 1. Which client? */}
       <section className="panel nd-step" aria-labelledby="nd-s1">
         <StepHead n={1} title="Which client?" lead="The company we're selling to." icon={Buildings} />
@@ -226,7 +228,7 @@ export function NewDealForm({
         <div className="nd-body form-grid">
           <label className="field">
             <span>Price</span>
-            <input className="input" name="value" inputMode="decimal" defaultValue="" placeholder="0 if you don't know yet" />
+            <NumberInput name="value" unit={currency} placeholder="e.g. 3,000,000 or 3M (0 if you don't know yet)" />
             <small className="dd-hint">It updates by itself when you record a proposal (the price you send).</small>
           </label>
           <label className="field">
@@ -251,7 +253,7 @@ export function NewDealForm({
           ) : (
             <label className="field">
               <span>Exchange rate (PKR per {currency})</span>
-              <input className="input" name="fxRate" inputMode="decimal" value={fx} onChange={(e) => setFx(e.target.value)} aria-describedby="nd-fx" />
+              <NumberInput name="fxRate" value={fx} onValueChange={setFx} aria-describedby="nd-fx" />
               <small id="nd-fx" className="dd-hint">
                 Locked on the deal, so the sales forecast doesn&apos;t jump when currencies move.
               </small>
@@ -342,7 +344,7 @@ export function NewDealForm({
               </label>
               <label className="field">
                 <span>Size of the work (days)</span>
-                <input className="input" name="effortDays" inputMode="decimal" placeholder="If you've sized it" />
+                <NumberInput name="effortDays" placeholder="If you've sized it" />
               </label>
             </div>
           </details>

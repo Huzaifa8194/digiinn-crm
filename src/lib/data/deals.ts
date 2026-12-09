@@ -280,6 +280,7 @@ export async function getDeal(id: string) {
         ball: schema.touches.ball,
         note: schema.touches.note,
         at: schema.touches.at,
+        userId: schema.touches.userId,
         userName: touchUser.name,
       })
       .from(schema.touches)

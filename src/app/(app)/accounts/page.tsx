@@ -7,6 +7,9 @@ import { short } from "@/lib/format";
 import { BallLegend, Due, Over } from "@/components/marks";
 import { PageGuide, Term } from "@/components/help";
 import { Illo } from "@/components/illustrations";
+import { FlashFromUrl } from "@/components/feedback";
+
+const FLASH = { "client-deleted": { ok: "Client deleted.", next: "Its people and notes were removed with it. The activity record keeps a note that it was deleted." } };
 import { Avatar, HealthBadge, Monogram, plural, renewsIn } from "../leads/_ui/visual";
 import "../leads/_ui/kit.css";
 import "./accounts.css";
@@ -52,6 +55,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: SP 
 
   return (
     <>
+      <FlashFromUrl messages={FLASH} />
       <div className="page-head">
         <h1>Clients</h1>
         <p className="sub">

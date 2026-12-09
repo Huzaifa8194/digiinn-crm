@@ -5,7 +5,7 @@ import { Flag, HandArrowDown, Trophy, XCircle } from "@phosphor-icons/react/ssr"
 import { z } from "zod";
 import { requireUser } from "@/lib/auth/session";
 import { can, requireCan } from "@/lib/auth/rbac";
-import { getDeal, type DealDetail } from "@/lib/data/deals";
+import { getDeal, getDealFormOptions, type DealDetail } from "@/lib/data/deals";
 import { canWorkOn } from "@/lib/data/engagements";
 import { BallLegend, BallMark, CallMark, Due, LineChip, Over } from "@/components/marks";
 import { PageGuide, Term, Visibility } from "@/components/help";
@@ -15,7 +15,7 @@ import { PIPELINES, LOST } from "@/lib/stages";
 import { daysFrom, fmtDate, fmtDay, fmtFull, fmtTime, short } from "@/lib/format";
 import { DEAL_TYPES, packetChecks, stepMeans, touchLabel, triggerLabel, workingDaysLeft, type Call, type Currency } from "../rules";
 import { PacketMeter } from "../form-bits";
-import { CallForm, DecideHandover, HandoverForm, NextStepForm, ApproveProposal, ProposalForm, StageForm, TouchForm } from "./deal-forms";
+import { CallForm, DecideHandover, DeleteDeal, DeleteTouch, EditDealDetails, HandoverForm, NextStepForm, ApproveProposal, ProposalForm, StageForm, TouchForm } from "./deal-forms";
 import "../deals.css";
 
 export const metadata = { title: "Deal" };
@@ -50,6 +50,8 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
 
   const { deal, account } = d;
   const canEdit = can(user.role, "dealEdit");
+  const owners = canEdit ? (await getDealFormOptions()).owners : [];
+  const canDelete = canEdit && (user.role === "admin" || deal.ownerId === user.id) && deal.handover !== "accepted" && !d.engagement;
   const canDecide = can(user.role, "handoverDecide");
   // Once accepted, the handover form (access, restrictions, who approves testing, scope, promises) is
   // for admins and the project team only. Before that, Delivery must read it to decide.
@@ -279,6 +281,31 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
                 {fmtFull(deal.createdAt)} <span className="mute">· last changed {fmtTime(deal.updatedAt)}</span>
               </dd>
             </dl>
+            {canEdit && (
+              <div className="panel-b dd-fix">
+                <EditDealDetails
+                  owners={owners}
+                  deal={{
+                    id: deal.id,
+                    ref: deal.ref,
+                    title: deal.title,
+                    value: String(deal.value),
+                    currency: deal.currency as Currency,
+                    fxRate: String(deal.fxRate),
+                    expectedClose: deal.expectedClose,
+                    ownerId: deal.ownerId,
+                    budgetHolder: deal.budgetHolder,
+                    procurementRoute: deal.procurementRoute,
+                    effortDays: deal.effortDays,
+                    triggerFramework: deal.triggerFramework,
+                    triggerDeadline: deal.triggerDeadline,
+                    tenderNumber: deal.tenderNumber,
+                    isTender: deal.type === "tender",
+                  }}
+                />
+                {canDelete && <DeleteDeal dealId={deal.id} dealRef={deal.ref} title={deal.title} />}
+              </div>
+            )}
           </section>
         </div>
 
@@ -316,6 +343,7 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
                       {t.userName && <small>{t.userName}</small>}
                     </div>
                     <time dateTime={t.at.toISOString()}>{fmtDate(t.at)}</time>
+                    {canEdit && t.kind !== "stage" && (user.role === "admin" || t.userId === user.id) && <DeleteTouch touchId={t.id} label={touchLabel(t.kind)} />}
                   </li>
                 ))}
               </ol>

@@ -26,12 +26,17 @@ import {
 } from "@phosphor-icons/react";
 import { ConfirmSubmit, NextHint, SubmitButton, notify, useFeedback } from "@/components/feedback";
 import { Term } from "@/components/help";
+import { restoreForm } from "@/components/keep-form";
+import { NumberInput } from "@/components/number-input";
+import { parseAmount } from "@/lib/numbers";
 import {
   addAssignmentAction,
   addFindingAction,
   addSocItemAction,
   changeStateAction,
   confirmWeekAction,
+  deleteFindingAction,
+  editFindingAction,
   removeAssignmentAction,
   saveDeliveredAction,
   saveGoAction,
@@ -45,26 +50,7 @@ import {
 
 type Action = (s: EngFormState, f: FormData) => Promise<EngFormState>;
 
-/**
- * Put what the person typed back into the form. React resets a form after its action runs;
- * on an error that would wipe their typing, and on edit forms selects would jump back.
- */
-function restore(form: HTMLFormElement, fd: FormData) {
-  const seen: Record<string, number> = {};
-  for (const el of Array.from(form.elements)) {
-    if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement)) continue;
-    if (!el.name) continue;
-    if (el instanceof HTMLInputElement && ["hidden", "submit", "button"].includes(el.type)) continue;
-    if (el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio")) {
-      el.checked = fd.getAll(el.name).map(String).includes(el.value);
-      continue;
-    }
-    const all = fd.getAll(el.name).map(String);
-    const i = seen[el.name] ?? 0;
-    seen[el.name] = i + 1;
-    if (i < all.length) el.value = all[i];
-  }
-}
+const restore = restoreForm;
 
 /**
  * One server action per form, with a toast for every result.
@@ -463,21 +449,21 @@ export function ScopeEditor({
   approaches: readonly string[];
 }) {
   const { state, formAction, ref } = useForm(saveScopeAction);
-  const [rows, setRows] = useState(() => values.assets.map((a, i) => ({ ...a, key: i })));
+  const [rows, setRows] = useState(() => values.assets.map((a, i) => ({ ...a, count: String(a.count), key: i })));
   const [seq, setSeq] = useState(values.assets.length);
   const add = () => {
-    setRows((r) => [...r, { key: seq, type: assetTypes[0], label: "", count: 1, inScope: true }]);
+    setRows((r) => [...r, { key: seq, type: assetTypes[0], label: "", count: "1", inScope: true }]);
     setSeq((n) => n + 1);
   };
   const remove = (key: number) => setRows((r) => r.filter((x) => x.key !== key));
-  const set = (key: number, patch: Partial<Asset>) => setRows((all) => all.map((x) => (x.key === key ? { ...x, ...patch } : x)));
+  const set = (key: number, patch: Partial<(typeof rows)[number]>) => setRows((all) => all.map((x) => (x.key === key ? { ...x, ...patch } : x)));
   const ins = rows.filter((r) => r.inScope);
   const outs = rows.length - ins.length;
   const byType = assetTypes
-    .map((t) => ({ t, n: ins.filter((r) => r.type === t).reduce((s, r) => s + (Number(r.count) || 0), 0) }))
+    .map((t) => ({ t, n: ins.filter((r) => r.type === t).reduce((s, r) => s + (parseAmount(r.count) || 0), 0) }))
     .filter((x) => x.n > 0);
   const dirty =
-    JSON.stringify(rows.map((r) => ({ type: r.type, label: r.label, count: Number(r.count), inScope: r.inScope }))) !==
+    JSON.stringify(rows.map((r) => ({ type: r.type, label: r.label, count: parseAmount(r.count), inScope: r.inScope }))) !==
     JSON.stringify(values.assets.map((a) => ({ type: a.type, label: a.label, count: Number(a.count), inScope: a.inScope })));
 
   return (
@@ -564,17 +550,13 @@ export function ScopeEditor({
                   />
                 </td>
                 <td className="r">
-                  <input
+                  <NumberInput
+                    integer
                     className="input sm num r"
                     name="assetCount"
                     aria-label={`Row ${i + 1}: how many`}
-                    type="number"
-                    min={0}
-                    max={1000000}
-                    step={1}
-                    inputMode="numeric"
                     value={r.count}
-                    onChange={(e) => set(r.key, { count: Number(e.target.value) })}
+                    onValueChange={(t) => set(r.key, { count: t })}
                   />
                 </td>
                 <td>
@@ -706,6 +688,80 @@ export function FindingStatus({ id, findingId, status, code }: { id: string; fin
   );
 }
 
+/** "Fix" under a logged problem: edit its code, summary, severity or date, or delete it if it was logged by mistake. */
+export function FindingFix({
+  id,
+  finding,
+  today,
+}: {
+  id: string;
+  finding: { id: string; code: string; title: string; severity: string; reportedAt: string };
+  today: string;
+}) {
+  const { state: editState, formAction: editAction, ref: editRef } = useForm(editFindingAction);
+  const { state: delState, formAction: delAction, ref: delRef } = useForm(deleteFindingAction, "never");
+  return (
+    <details className="edit ffix">
+      <summary>Fix a mistake</summary>
+      <form ref={editRef} action={editAction} className="stack form-pad" noValidate>
+        <input type="hidden" name="id" value={id} />
+        <input type="hidden" name="findingId" value={finding.id} />
+        <div className="form-grid">
+          <label className="field">
+            <span>Code</span>
+            <input className="input" name="code" defaultValue={finding.code} maxLength={20} required autoComplete="off" spellCheck={false} />
+          </label>
+          <label className="field">
+            <span>How serious</span>
+            <select className="select" name="severity" defaultValue={finding.severity}>
+              <option value="critical">Critical: fix now</option>
+              <option value="high">High: fix soon</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </select>
+          </label>
+          <label className="field full">
+            <span>One-line summary</span>
+            <input className="input" name="title" defaultValue={finding.title} maxLength={140} required />
+          </label>
+          <label className="field">
+            <span>Date found</span>
+            <input className="input" type="date" name="reportedAt" defaultValue={finding.reportedAt} max={today} required />
+          </label>
+        </div>
+        <FormMsg state={editState} />
+        <div className="row">
+          <SubmitButton className="btn sm dark">Save changes</SubmitButton>
+        </div>
+      </form>
+      <form ref={delRef} action={delAction} className="row form-pad">
+        <input type="hidden" name="id" value={id} />
+        <input type="hidden" name="findingId" value={finding.id} />
+        <ConfirmSubmit
+          className="btn sm danger"
+          title={`Delete ${finding.code}?`}
+          pendingText="Deleting…"
+          confirmLabel="Yes, delete it"
+          body={
+            <ul>
+              <li>Only for a problem logged by mistake, like a duplicate or the wrong project.</li>
+              <li>If the client fixed it, set its status to Fixed instead, so the history stays.</li>
+              <li>The activity record keeps a note. This can&apos;t be undone.</li>
+            </ul>
+          }
+        >
+          Delete this problem
+        </ConfirmSubmit>
+        {delState?.error && (
+          <span className="small err" role="alert">
+            {delState.error}
+          </span>
+        )}
+      </form>
+    </details>
+  );
+}
+
 /* ---------------------------------------------------------------------------
    Re-check terms + report checks
    --------------------------------------------------------------------------- */
@@ -718,11 +774,11 @@ export function RetestForm({ id, included, days }: { id: string; included: numbe
       <div className="form-grid">
         <label className="field">
           <span>Re-checks included</span>
-          <input className="input num" type="number" name="retestsIncluded" min={0} max={10} defaultValue={included} inputMode="numeric" />
+          <NumberInput integer className="input num" name="retestsIncluded" defaultValue={included} />
         </label>
         <label className="field">
           <span>Days the client has (after the report)</span>
-          <input className="input num" type="number" name="retestWindowDays" min={0} max={365} defaultValue={days} inputMode="numeric" />
+          <NumberInput integer className="input num" name="retestWindowDays" defaultValue={days} />
         </label>
       </div>
       <NextHint>Copy these from the signed contract.</NextHint>

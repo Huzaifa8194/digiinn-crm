@@ -7,6 +7,12 @@ import {
 } from "@/lib/data/deals";
 import { PageGuide, Term } from "@/components/help";
 import { Illo } from "@/components/illustrations";
+import { FlashFromUrl } from "@/components/feedback";
+
+/** Toasts for actions that redirect here (fixed keys, never user text). */
+const FLASH = {
+  "deal-deleted": { ok: "Deal deleted.", next: "Its contacts, proposals and handover were removed with it. The activity record keeps a note that it was deleted." },
+};
 import { DealsBoard, type BoardDeal } from "./deals-board";
 import "./pipeline.css";
 
@@ -60,6 +66,8 @@ export default async function PipelinePage({
   }));
 
   return (
+    <>
+    <FlashFromUrl messages={FLASH} />
     <DealsBoard
       guide={
         <PageGuide
@@ -101,5 +109,6 @@ export default async function PipelinePage({
         nudge: one(sp.nudge),
       }}
     />
+    </>
   );
 }

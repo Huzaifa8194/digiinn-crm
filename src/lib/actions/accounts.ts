@@ -379,3 +379,74 @@ export async function logAccountTouchAction(_: unknown, form: FormData): Promise
     next: p.data.ball ? "It's added to the history and to the recent-contact balls." : "It's added to the client's history.",
   };
 }
+
+// ---------------------------------------------------------------------------------------------
+// Fixing mistakes: remove a person, delete a client added by mistake.
+
+/** Remove a person from a client (left the company, added twice, wrong client). */
+export async function deleteContactAction(_: unknown, form: FormData): Promise<Result> {
+  const user = await gate();
+  requireCan(user, "contactsAll");
+  const id = z.uuid().safeParse(f(form, "contactId"));
+  if (!id.success) return { error: "We couldn't tell which person to remove. Reload the page and try again." };
+  const db = await getDb();
+  const [c] = await db.select().from(schema.contacts).where(eq(schema.contacts.id, id.data)).limit(1);
+  if (!c) return { error: "This person was already removed. Reload the page." };
+  const [eng] = await db
+    .select({ ref: schema.engagements.ref })
+    .from(schema.engagements)
+    .where(eq(schema.engagements.emergencyContactId, c.id))
+    .limit(1);
+  if (eng) return { error: `${c.name} is the emergency contact on project ${eng.ref}. Pick someone else there first, then remove them.` };
+  await db.delete(schema.contacts).where(eq(schema.contacts.id, c.id));
+  await audit({
+    actorId: user.id,
+    actorEmail: user.email,
+    action: "contact.delete",
+    entityType: "contact",
+    entityId: c.id,
+    fields: ["name", "title", "email", "phone", "roles"],
+    detail: `account ${c.accountId}`,
+    ...(await requestMeta()),
+  });
+  refresh(c.accountId);
+  return { ok: `${c.name} removed.`, next: "They no longer show on this client or on its projects." };
+}
+
+/**
+ * Delete a client added by mistake (a duplicate or a typo). Admins only, and only while nothing hangs off it:
+ * a client with deals or projects keeps its history; change its details instead.
+ */
+export async function deleteAccountAction(_: unknown, form: FormData): Promise<Result> {
+  const user = await gate();
+  if (user.role !== "admin") return { error: "Only an admin can delete a client." };
+  const id = z.uuid().safeParse(f(form, "id"));
+  if (!id.success) return { error: "We couldn't tell which client this is. Reload the page and try again." };
+  const db = await getDb();
+  const [a] = await db.select().from(schema.accounts).where(eq(schema.accounts.id, id.data)).limit(1);
+  if (!a) return { error: "This client was already deleted." };
+  const [deals] = await db
+    .select({ n: sql<number>`count(*)` })
+    .from(schema.deals)
+    .where(sql`${schema.deals.accountId} = ${a.id} or ${schema.deals.partnerAccountId} = ${a.id}`);
+  const [engs] = await db.select({ n: sql<number>`count(*)` }).from(schema.engagements).where(eq(schema.engagements.accountId, a.id));
+  if (Number(deals?.n) > 0 || Number(engs?.n) > 0)
+    return {
+      error: `${a.name} has ${Number(deals?.n)} deal(s) and ${Number(engs?.n)} project(s), so it can't be deleted. Delete those deals first if they were mistakes too, or edit the client's details.`,
+    };
+  await db.transaction(async (tx) => {
+    await tx.delete(schema.stageEvents).where(and(eq(schema.stageEvents.entityType, "account"), eq(schema.stageEvents.entityId, a.id)));
+    await tx.delete(schema.accounts).where(eq(schema.accounts.id, a.id));
+  });
+  await audit({
+    actorId: user.id,
+    actorEmail: user.email,
+    action: "account.delete",
+    entityType: "account",
+    entityId: a.id,
+    fields: ["name", "kind"],
+    ...(await requestMeta()),
+  });
+  refresh();
+  redirect("/accounts?flash=client-deleted");
+}
