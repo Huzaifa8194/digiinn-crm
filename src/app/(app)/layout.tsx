@@ -7,7 +7,8 @@ import { logoutAction } from "@/lib/auth/actions";
 import { getChase } from "@/lib/data/scoreboard";
 import { initials } from "@/lib/format";
 import { Shell, type NavItem } from "@/components/shell";
-import { ScoreStrip } from "@/components/score-strip";
+import { MyBar } from "@/components/my-bar";
+import { getBarData, getBarPrefs } from "@/lib/data/bar";
 import { FeedbackToaster } from "@/components/feedback";
 import { WelcomeTour } from "@/components/welcome-tour";
 import { NotesDock } from "@/components/notes-dock";
@@ -54,6 +55,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       ),
   ]);
 
+  const [barPrefs, barData] = await Promise.all([
+    getBarPrefs(user.id, user.role),
+    getBarData(user, chase, { newLeads, pendingHandovers: pending }),
+  ]);
+
   const nav: NavItem[] = [
     { href: "/today", label: "Today", hint: "Your to-do list: what's late, what's due today", icon: "today" as const },
     can(user.role, "leads") && { href: "/leads", label: "New enquiries", hint: "People who contacted us through the website", icon: "inbox" as const, count: newLeads },
@@ -91,7 +97,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       weeks={chase.quarter.weeks}
       quarter={chase.quarter.label}
       logout={logoutAction}
-      strip={<ScoreStrip chase={chase} />}
+      strip={<MyBar data={barData} initial={barPrefs} role={user.role} nowIso={new Date().toISOString()} />}
       liveBar={liveBar}
     >
       {children}

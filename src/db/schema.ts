@@ -383,3 +383,12 @@ export const notes = pgTable(
   },
   (t) => [index("notes_user_idx").on(t.userId, t.kind), index("notes_remind_idx").on(t.remindAt)],
 );
+
+/** Each person's own settings (for now: how their top bar looks). Its own table so sign-in never depends on it. */
+export const userPrefs = pgTable("user_prefs", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  bar: jsonb("bar").$type<Record<string, unknown>>().notNull().default({}),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});

@@ -114,6 +114,19 @@ export function NotesDock({ initial }: { initial: MyNote[] }) {
     }
   }, [due, run]);
 
+  // Tell the top bar how many are due, and let its Reminders tile open this drawer.
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent("notes:due", { detail: due.length }));
+  }, [due.length]);
+  useEffect(() => {
+    const o = () => {
+      setTab("reminders");
+      setOpen(true);
+    };
+    window.addEventListener("notes:open", o);
+    return () => window.removeEventListener("notes:open", o);
+  }, []);
+
   // Alt+N opens and closes the drawer from anywhere.
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
