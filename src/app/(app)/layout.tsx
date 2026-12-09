@@ -9,6 +9,7 @@ import { initials } from "@/lib/format";
 import { Shell, type NavItem } from "@/components/shell";
 import { MyBar } from "@/components/my-bar";
 import { getBarData, getBarPrefs } from "@/lib/data/bar";
+import { appAttrs } from "@/lib/bar";
 import { FeedbackToaster } from "@/components/feedback";
 import { WelcomeTour } from "@/components/welcome-tour";
 import { NotesDock } from "@/components/notes-dock";
@@ -99,6 +100,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       logout={logoutAction}
       strip={<MyBar data={barData} initial={barPrefs} role={user.role} nowIso={new Date().toISOString()} />}
       liveBar={liveBar}
+      attrs={appAttrs(barPrefs)}
     >
       {children}
       <FeedbackToaster />

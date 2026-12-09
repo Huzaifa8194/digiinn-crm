@@ -6,13 +6,13 @@
 .guide-hero h1 { font: 700 40px/1 var(--f-label); letter-spacing: -0.02em; }
 .guide-hero p { margin-top: 12px; font-size: 16.5px; line-height: 1.55; color: #d9eadf; max-width: 60ch; }
 .guide-hero .btn:not(.primary) { background: transparent; color: #fff; border-color: #4f8f67; }
-.guide-hero svg { background: #e9f5ec; border-radius: 12px; padding: 6px; }
+.guide-hero svg { background: color-mix(in oklab, #e9f5ec var(--lt, 100%), var(--paper)); border-radius: 12px; padding: 6px; }
 .guide-h { font: 700 22px var(--f-label); margin: 34px 0 14px; }
 .journey { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; counter-reset: j; }
 .journey li { position: relative; background: var(--paper); border: 1px solid var(--rule); border-radius: 12px; padding: 16px 16px 14px; display: flex; flex-direction: column; gap: 8px; }
 .journey li svg { align-self: center; }
 .journey h3 { font: 700 17px var(--f-label); }
-.journey p { font-size: 14px; line-height: 1.5; color: #2f3a33; }
+.journey p { font-size: 14px; line-height: 1.5; color: color-mix(in oklab, #2f3a33 var(--dk, 100%), var(--ink)); }
 .journey-n { position: absolute; top: 12px; left: 12px; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--gold); color: var(--black); font: 700 15px var(--f-num); box-shadow: 0 2px 0 var(--gold-shadow); }
 .journey-foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 6px; flex-wrap: wrap; }
 .journey-foot a { font: 600 13px var(--f-ui); color: var(--green); }
@@ -22,14 +22,14 @@
 .role-card.mine { border-color: var(--gold-deep); box-shadow: 0 0 0 3px rgb(255 198 41 / 0.35); }
 .role-you { position: absolute; top: 12px; right: 12px; font: 700 10.5px var(--f-label); letter-spacing: 0.1em; text-transform: uppercase; background: var(--gold); color: var(--black); padding: 2px 8px; border-radius: 999px; }
 .role-card h3 { font: 700 17px var(--f-label); margin: 6px 0 8px; }
-.role-card ul { list-style: disc; padding-left: 18px; display: grid; gap: 5px; font-size: 14px; color: #2f3a33; }
-.safety { margin-top: 34px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 24px; align-items: center; background: #eaf6ee; border: 1px solid #bfdcc8; border-radius: 14px; padding: 22px 26px; }
-.safety ul { display: grid; gap: 8px; font-size: 14.5px; line-height: 1.5; color: #2f3a33; }
+.role-card ul { list-style: disc; padding-left: 18px; display: grid; gap: 5px; font-size: 14px; color: color-mix(in oklab, #2f3a33 var(--dk, 100%), var(--ink)); }
+.safety { margin-top: 34px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 24px; align-items: center; background: color-mix(in oklab, #eaf6ee var(--lt, 100%), var(--paper)); border: 1px solid color-mix(in oklab, #bfdcc8 var(--lt, 100%), var(--rule)); border-radius: 14px; padding: 22px 26px; }
+.safety ul { display: grid; gap: 8px; font-size: 14.5px; line-height: 1.5; color: color-mix(in oklab, #2f3a33 var(--dk, 100%), var(--ink)); }
 .safety b { color: var(--ink); }
 .glossary { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; margin: 0; }
 .glossary > div { background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; padding: 12px 14px; }
 .glossary dt { font: 700 15px var(--f-label); color: var(--green); }
-.glossary dd { margin: 4px 0 0; font-size: 13.5px; line-height: 1.5; color: #2f3a33; }
+.glossary dd { margin: 4px 0 0; font-size: 13.5px; line-height: 1.5; color: color-mix(in oklab, #2f3a33 var(--dk, 100%), var(--ink)); }
 @media (max-width: 1100px) {
   .journey, .roles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

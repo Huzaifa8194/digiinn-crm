@@ -62,7 +62,7 @@
 .heat td.hc .v { font-size: 18px; font-weight: 600; display: inline-flex; align-items: baseline; gap: 2px; }
 .heat td.hc.l0 { background: var(--paper-2); }
 .heat td.hc.l0 .v { color: #aab4ab; font-weight: 500; font-size: 15px; }
-.heat td.hc.l1 { background: var(--ok-tint); color: #0b6a39; }
+.heat td.hc.l1 { background: var(--ok-tint); color: color-mix(in oklab, #0b6a39 var(--dk, 100%), var(--ink)); }
 .heat td.hc.l2 { background: var(--ok); color: #fff; }
 .heat td.hc.l3 {
   background: var(--red); color: #fff;

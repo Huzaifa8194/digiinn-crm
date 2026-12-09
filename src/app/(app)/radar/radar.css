@@ -36,8 +36,8 @@
 .days-badge { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; font: 700 12.5px var(--f-num); letter-spacing: 0.02em; white-space: nowrap; border: 1px solid; }
 .days-badge.late { background: var(--red); border-color: var(--red); color: #fff; }
 .days-badge.soon { background: var(--red-tint); border-color: #f3b9c1; color: var(--red-ink); }
-.days-badge.near { background: var(--amber-tint); border-color: #f1d39a; color: #8a5a00; }
-.days-badge.far { background: var(--ok-tint); border-color: #bfdcc8; color: var(--ok); }
+.days-badge.near { background: var(--amber-tint); border-color: color-mix(in oklab, #f1d39a var(--lt, 100%), var(--rule)); color: #8a5a00; }
+.days-badge.far { background: var(--ok-tint); border-color: color-mix(in oklab, #bfdcc8 var(--lt, 100%), var(--rule)); color: var(--ok); }
 
 /* Big friendly numbers */
 .rd-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 18px; }

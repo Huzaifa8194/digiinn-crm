@@ -8,7 +8,7 @@
   color: #fff;
   border-radius: var(--r);
   overflow: hidden;
-  background:
+  background: 
     radial-gradient(55% 280px at 10% -40px, rgb(255 255 255 / 0.1), transparent 72%),
     radial-gradient(55% 280px at 90% -40px, rgb(255 255 255 / 0.1), transparent 72%),
     radial-gradient(40% 200px at 50% 100%, rgb(255 198 41 / 0.05), transparent 70%),
@@ -268,7 +268,7 @@
   height: 20px;
   margin-top: -7px;
   border-radius: 50%;
-  background: #fff;
+  background: color-mix(in oklab, #fff var(--lt, 100%), var(--paper));
   border: 4px solid var(--gold);
   box-shadow: 0 0 0 5px rgb(255 198 41 / 0.18), 0 0 14px rgb(255 198 41 / 0.6);
   transition: transform 150ms var(--ease-out);
@@ -281,7 +281,7 @@
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: #fff;
+  background: color-mix(in oklab, #fff var(--lt, 100%), var(--paper));
   border: 4px solid var(--gold);
   box-shadow: 0 0 0 5px rgb(255 198 41 / 0.18), 0 0 14px rgb(255 198 41 / 0.6);
 }

@@ -165,8 +165,8 @@
 
 /* Handover: numbered groups, "why this form" */
 .dd-fs-n { display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 8px; border-radius: 50%; background: var(--gold); color: var(--black); font: 700 12px var(--f-num); vertical-align: 1px; }
-.dd-why { display: flex; gap: 14px; align-items: center; background: #eef7f1; border: 1px solid #cfe5d6; border-radius: 10px; padding: 10px 14px; }
-.dd-why p { font-size: 14px; line-height: 1.5; color: #2f3a33; }
+.dd-why { display: flex; gap: 14px; align-items: center; background: color-mix(in oklab, #eef7f1 var(--lt, 100%), var(--paper)); border: 1px solid color-mix(in oklab, #cfe5d6 var(--lt, 100%), var(--rule)); border-radius: 10px; padding: 10px 14px; }
+.dd-why p { font-size: 14px; line-height: 1.5; color: color-mix(in oklab, #2f3a33 var(--dk, 100%), var(--ink)); }
 .dd-why-steps { margin: 6px 0; font: 600 13px var(--f-label); color: var(--green) !important; }
 .dd-decide-q { font: 700 15px var(--f-label); }
 .dd-win { display: flex; flex-direction: column; gap: 6px; }

@@ -21,9 +21,10 @@ export const TILES: Record<TileId, { name: string; what: string; sales?: boolean
   clock: { name: "Clocks", what: "The time here and in a second city, for calls abroad." },
 };
 
-export const THEMES = ["night", "pitch", "floodlight", "sunset", "gold"] as const;
+export const THEMES = ["match", "night", "pitch", "floodlight", "sunset", "gold"] as const;
 export type Theme = (typeof THEMES)[number];
 export const THEME_INFO: Record<Theme, { name: string; feel: string }> = {
+  match: { name: "Match the app", feel: "Takes its colours from your app theme." },
   night: { name: "Stadium night", feel: "Black and gold, like the broadcast scoreboard." },
   pitch: { name: "Fresh pitch", feel: "Deep green with mowing stripes." },
   floodlight: { name: "Floodlight", feel: "Bright and light, easy on a sunny desk." },
@@ -50,13 +51,51 @@ export const GREETINGS = {
 } as const;
 export type Greeting = keyof typeof GREETINGS;
 
+/* ---------------------------------------------------------------- the whole app's look */
+
+export const LOOKS = ["scorecard", "whites", "sunset", "seaview", "jamun", "night"] as const;
+export type Look = (typeof LOOKS)[number];
+export const LOOK_INFO: Record<Look, { name: string; feel: string }> = {
+  scorecard: { name: "Scorecard", feel: "Pitch green, scoreboard black, broadcast gold. The original." },
+  whites: { name: "Test whites", feel: "Cream pages, navy blazer, a red-ball accent. Calm and classic." },
+  sunset: { name: "Karachi sunset", feel: "Plum and warm apricot, for long evenings." },
+  seaview: { name: "Sea View", feel: "Deep sea teal on sand, a breath of Clifton air." },
+  jamun: { name: "Jamun", feel: "Rich purple with a mango-yellow spark." },
+  night: { name: "Floodlit night", feel: "Dark mode. Easy on the eyes after Maghrib." },
+};
+export const ACCENTS = { theme: "", gold: "#ffc629", coral: "#ff8a65", mango: "#ffb347", aqua: "#4fd1c5", sky: "#7cc4ff", lavender: "#b9a4ff", rose: "#ff9ec4", lime: "#c4ea4b" } as const;
+export type Accent = keyof typeof ACCENTS;
+export const TEXT_SIZES = { small: "Small", normal: "Normal", large: "Large", xl: "Extra large" } as const;
+export const CORNERS = { sharp: "Sharp", soft: "Soft", round: "Round" } as const;
+export const PATTERNS = { plain: "Plain", stripes: "Mowed stripes", dots: "Dots", grid: "Graph paper" } as const;
+type Keys<T> = [keyof T & string, ...(keyof T & string)[]];
+const keys = <T extends object>(o: T) => Object.keys(o) as Keys<T>;
+
+/** The data-* attributes that theme the whole app (set on the .app wrapper). */
+export function appAttrs(p: BarPrefs): Record<string, string | undefined> {
+  return {
+    "data-look": p.look,
+    "data-accent": p.accent === "theme" ? undefined : p.accent,
+    "data-text": p.text === "normal" ? undefined : p.text,
+    "data-corners": p.corners === "soft" ? undefined : p.corners,
+    "data-pattern": p.pattern === "plain" ? undefined : p.pattern,
+    "data-calm": p.calm ? "" : undefined,
+  };
+}
+
 export const BarPrefsSchema = z.object({
-  v: z.literal(1).default(1),
+  v: z.literal(2).default(2),
+  look: z.enum(LOOKS).default("scorecard"),
+  accent: z.enum(keys(ACCENTS)).default("theme"),
+  text: z.enum(keys(TEXT_SIZES)).default("normal"),
+  corners: z.enum(keys(CORNERS)).default("soft"),
+  pattern: z.enum(keys(PATTERNS)).default("plain"),
+  calm: z.boolean().default(false),
   name: z.string().trim().max(40).default(""),
   greeting: z.enum(Object.keys(GREETINGS) as [Greeting, ...Greeting[]]).default("time"),
   focus: z.string().trim().max(140).default(""),
   tiles: z.array(z.enum(TILE_IDS)).max(TILE_IDS.length).default([]),
-  theme: z.enum(THEMES).default("night"),
+  theme: z.enum(THEMES).default("match"),
   size: z.enum(["comfy", "compact", "mini"]).default("comfy"),
   myGoal: z.number().finite().min(0).max(1e12).nullable().default(null),
   city: z.enum(Object.keys(CITIES) as [City, ...City[]]).default("dubai"),
@@ -82,7 +121,13 @@ export function defaultPrefs(role: string): BarPrefs {
 /** Read stored prefs, falling back to defaults for anything missing or no longer valid. */
 export function readPrefs(raw: unknown, role: string): BarPrefs {
   const base = defaultPrefs(role);
-  const p = BarPrefsSchema.safeParse(raw ?? {});
+  // Version 1 had no app themes and a black bar by default: let the bar follow the app from now on.
+  const r = raw && typeof raw === "object" ? { ...(raw as Record<string, unknown>) } : {};
+  if (r.v === 1) {
+    r.v = 2;
+    if (r.theme === "night") r.theme = "match";
+  }
+  const p = BarPrefsSchema.safeParse(r);
   if (!p.success) return base;
   const allowed = new Set(tilesFor(role));
   const stored = raw && typeof raw === "object" && "tiles" in raw;

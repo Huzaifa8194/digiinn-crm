@@ -36,12 +36,12 @@
 .sbadge.big { height: 30px; padding: 0 12px; font-size: 13.5px; }
 .sbadge.live { background: var(--red); color: #fff; box-shadow: 0 0 0 0 rgb(229 32 58 / 0.45); animation: eng-ring 2s var(--ease-out) infinite; }
 .sbadge.bad { background: var(--red-tint); color: var(--red-ink); border-color: #f3b4bd; }
-.sbadge.warn { background: var(--amber-tint); color: #7a4f00; border-color: #f2cf8c; }
-.sbadge.ok { background: var(--ok-tint); color: #0b6a39; border-color: #a9dcbb; }
+.sbadge.warn { background: var(--amber-tint); color: color-mix(in oklab, #7a4f00 var(--dk, 100%), var(--ink)); border-color: color-mix(in oklab, #f2cf8c var(--lt, 100%), var(--rule)); }
+.sbadge.ok { background: var(--ok-tint); color: color-mix(in oklab, #0b6a39 var(--dk, 100%), var(--ink)); border-color: color-mix(in oklab, #a9dcbb var(--lt, 100%), var(--rule)); }
 .sbadge.info { background: var(--paper-2); color: var(--ink); border-color: var(--rule); }
 .sbadge.info svg { color: var(--green); }
 .sbadge.done { background: var(--black); color: var(--gold); }
-.live-dot { width: 8px; height: 8px; border-radius: 50%; background: #fff; flex: none; animation: pulse 1.4s ease-in-out infinite; }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: color-mix(in oklab, #fff var(--lt, 100%), var(--paper)); flex: none; animation: pulse 1.4s ease-in-out infinite; }
 @keyframes eng-ring { 0% { box-shadow: 0 0 0 0 rgb(229 32 58 / 0.45); } 70%, 100% { box-shadow: 0 0 0 8px rgb(229 32 58 / 0); } }
 
 /* Step N of M bar */
@@ -74,7 +74,7 @@
 
 /* ---------- list ---------- */
 .life-flow { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; vertical-align: middle; }
-.life-flow span { position: relative; display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; background: var(--paper); border: 1px solid #bfdcc8; font: 600 12px var(--f-label); color: var(--green); }
+.life-flow span { position: relative; display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; background: var(--paper); border: 1px solid color-mix(in oklab, #bfdcc8 var(--lt, 100%), var(--rule)); font: 600 12px var(--f-label); color: var(--green); }
 .life-flow span + span { margin-left: 10px; }
 .life-flow span + span::before {
   content: ""; position: absolute; left: -11px; top: 50%; width: 5px; height: 5px;
@@ -96,7 +96,7 @@
 .eng-tiles .tile span { font-size: 12.5px; color: var(--mute); line-height: 1.25; }
 .eng-tiles .tile.live { background: var(--red); border-color: var(--red); color: #fff; }
 .eng-tiles .tile.live svg, .eng-tiles .tile.live span { color: #fff; }
-.eng-tiles .tile.warn { background: var(--amber-tint); border-color: #f2cf8c; }
+.eng-tiles .tile.warn { background: var(--amber-tint); border-color: color-mix(in oklab, #f2cf8c var(--lt, 100%), var(--rule)); }
 .eng-tiles .tile.warn svg, .eng-tiles .tile.warn b { color: #9a6400; }
 .eng-tiles .tile.bad { background: var(--red-tint); border-color: #f3b4bd; }
 .eng-tiles .tile.bad svg, .eng-tiles .tile.bad b { color: var(--red-ink); }
@@ -152,8 +152,8 @@
 .journey-say { font-size: 14.5px; line-height: 1.55; color: var(--ink); max-width: 95ch; }
 .journey-now { display: inline-block; padding: 0 8px; border-radius: 4px; background: var(--gold); color: var(--black); font-weight: 700; }
 .journey-card.live .journey-now { background: var(--red); color: #fff; }
-.mute-ink { color: #2f3a33; }
-.journey-next { display: block; margin-top: 4px; color: #2f3a33; }
+.mute-ink { color: color-mix(in oklab, #2f3a33 var(--dk, 100%), var(--ink)); }
+.journey-next { display: block; margin-top: 4px; color: color-mix(in oklab, #2f3a33 var(--dk, 100%), var(--ink)); }
 .journey-next b { color: var(--green); }
 .jsteps { display: grid; grid-template-columns: repeat(var(--n), minmax(70px, 1fr)); margin-top: 14px; overflow-x: auto; padding-bottom: 4px; }
 .jsteps li { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; padding: 0 3px; }
@@ -174,7 +174,7 @@
 /* ---------- moving the project ---------- */
 .state-ctl { display: flex; flex-direction: column; gap: 10px; }
 .state-field { max-width: 440px; }
-.move-explain { font-size: 13.5px; line-height: 1.45; color: #2f3a33; background: var(--paper-2); border: 1px solid var(--rule-2); border-radius: 8px; padding: 8px 10px; }
+.move-explain { font-size: 13.5px; line-height: 1.45; color: color-mix(in oklab, #2f3a33 var(--dk, 100%), var(--ink)); background: var(--paper-2); border: 1px solid var(--rule-2); border-radius: 8px; padding: 8px 10px; }
 .blocked-list { border: 1px solid #f3b4bd; background: var(--red-tint); border-radius: 8px; padding: 10px 12px; color: var(--red-ink); }
 .blocked-list > b { display: block; font-weight: 700; margin-bottom: 6px; }
 .blocked-list ul { display: flex; flex-direction: column; gap: 6px; }
@@ -196,9 +196,9 @@
 .verdict-word { font: 700 34px/1 var(--f-num); letter-spacing: 0.03em; text-shadow: 0 2px 0 rgb(0 0 0 / 0.15); }
 .verdict-sub { font: 500 14px/1.4 var(--f-ui); opacity: 0.95; }
 .verdict-dots { display: inline-flex; gap: 5px; margin-top: 2px; }
-.verdict-dots i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; }
-.verdict-dots i.on { background: #fff; }
-.verdict-live { margin-left: auto; font-size: 13px; padding: 5px 12px; background: #fff; color: var(--red); }
+.verdict-dots i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid color-mix(in oklab, #fff var(--lt, 100%), var(--rule)); }
+.verdict-dots i.on { background: color-mix(in oklab, #fff var(--lt, 100%), var(--paper)); }
+.verdict-live { margin-left: auto; font-size: 13px; padding: 5px 12px; background: color-mix(in oklab, #fff var(--lt, 100%), var(--paper)); color: var(--red); }
 .verdict-live::before { background: var(--red); width: 8px; height: 8px; }
 .stop-line { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 16px; background: var(--black); color: #fff; }
 .stop-line .label { color: var(--black-mute); }
@@ -223,7 +223,7 @@
 .check-txt .why { font-size: 12.5px; color: var(--mute); line-height: 1.4; }
 .check-txt .val { font: 500 13px var(--f-ui); color: var(--ink); overflow-wrap: anywhere; }
 .check-txt .miss { display: flex; gap: 5px; align-items: center; color: var(--red-ink); font-weight: 600; font-size: 12.5px; }
-.checks li.done .check-txt .val { color: #2f3a33; }
+.checks li.done .check-txt .val { color: color-mix(in oklab, #2f3a33 var(--dk, 100%), var(--ink)); }
 
 /* Edit drawers inside panels */
 details.edit { border-top: 1px solid var(--rule-2); }
@@ -243,12 +243,12 @@ details.edit[open] > summary { border-bottom: 1px solid var(--rule-2); }
 .go-fs { border: 1px solid var(--rule-2); border-radius: 8px; padding: 10px 12px 12px; margin: 0; display: flex; flex-direction: column; gap: 8px; }
 .go-fs legend { padding: 0 6px; font: 700 13px var(--f-label); color: var(--green); }
 .go-fs .next-hint { margin-top: 0; }
-.warn-hint { display: flex; gap: 5px; align-items: center; color: #7a4f00; }
-.panel-lead { padding: 10px 14px 0; font-size: 13.5px; color: #2f3a33; }
+.warn-hint { display: flex; gap: 5px; align-items: center; color: color-mix(in oklab, #7a4f00 var(--dk, 100%), var(--ink)); }
+.panel-lead { padding: 10px 14px 0; font-size: 13.5px; color: color-mix(in oklab, #2f3a33 var(--dk, 100%), var(--ink)); }
 
 /* ---------- What we're testing ---------- */
 .asset-sum { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 14px 0; }
-.asset-sum li { display: inline-flex; align-items: center; gap: 7px; padding: 6px 10px; border-radius: 8px; background: var(--ok-tint); border: 1px solid #a9dcbb; color: #0b6a39; font-size: 12.5px; }
+.asset-sum li { display: inline-flex; align-items: center; gap: 7px; padding: 6px 10px; border-radius: 8px; background: var(--ok-tint); border: 1px solid color-mix(in oklab, #a9dcbb var(--lt, 100%), var(--rule)); color: color-mix(in oklab, #0b6a39 var(--dk, 100%), var(--ink)); font-size: 12.5px; }
 .asset-sum li b { font-size: 18px; color: var(--ink); }
 .asset-sum li.out { background: var(--paper-2); border-color: var(--rule); color: var(--mute); }
 .asset-type { display: flex; align-items: center; gap: 6px; }
@@ -257,7 +257,7 @@ details.edit[open] > summary { border-bottom: 1px solid var(--rule-2); }
 .scope-tbl td { padding: 5px 8px; }
 .eng .input.sm, .eng .select.sm { height: 30px; font-size: 13px; padding: 0 8px; }
 .eng .input.r { text-align: right; }
-.scope-tbl .select.yes { color: #0b6a39; border-color: #a9dcbb; }
+.scope-tbl .select.yes { color: color-mix(in oklab, #0b6a39 var(--dk, 100%), var(--ink)); border-color: color-mix(in oklab, #a9dcbb var(--lt, 100%), var(--rule)); }
 .scope-tbl .select.no { color: var(--red-ink); border-color: #f3b4bd; font-weight: 600; }
 .scope-tbl tr.is-out td { background: var(--paper-2); }
 .scope-tbl tr.is-out .input:not(.num) { text-decoration: line-through; text-decoration-color: var(--mute-2); color: var(--mute); }
@@ -272,10 +272,10 @@ details.edit[open] > summary { border-bottom: 1px solid var(--rule-2); }
 }
 .sevb::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .sevb.critical { background: var(--red); color: #fff; }
-.sevb.high { background: color-mix(in srgb, var(--l-offensive) 14%, var(--paper)); color: #a8360f; border: 1px solid color-mix(in srgb, var(--l-offensive) 45%, var(--paper)); }
-.sevb.medium { background: var(--amber-tint); color: #7a4f00; border: 1px solid #f2cf8c; }
+.sevb.high { background: color-mix(in srgb, var(--l-offensive) 14%, var(--paper)); color: color-mix(in oklab, #a8360f var(--dk, 100%), var(--ink)); border: 1px solid color-mix(in srgb, var(--l-offensive) 45%, var(--paper)); }
+.sevb.medium { background: var(--amber-tint); color: color-mix(in oklab, #7a4f00 var(--dk, 100%), var(--ink)); border: 1px solid color-mix(in oklab, #f2cf8c var(--lt, 100%), var(--rule)); }
 .sevb.low { background: var(--paper-2); color: var(--mute); border: 1px solid var(--rule); }
-.sevb.closed { background: var(--ok-tint); color: #0b6a39; border: 1px solid #a9dcbb; }
+.sevb.closed { background: var(--ok-tint); color: color-mix(in oklab, #0b6a39 var(--dk, 100%), var(--ink)); border: 1px solid color-mix(in oklab, #a9dcbb var(--lt, 100%), var(--rule)); }
 .sev-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
 .sev-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px; border-radius: 10px; border: 1px solid var(--rule-2); background: var(--paper-2); }
 .sev-tile b { font: 700 28px/1 var(--f-num); color: var(--mute-2); }

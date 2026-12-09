@@ -27,7 +27,28 @@ import {
   type Icon,
 } from "@phosphor-icons/react";
 import { saveBarPrefs } from "@/lib/actions/prefs";
-import { CITIES, GREETINGS, THEMES, THEME_INFO, TILES, defaultPrefs, tilesFor, type BarData, type BarPrefs, type City, type Greeting, type TileId } from "@/lib/bar";
+import {
+  ACCENTS,
+  CITIES,
+  CORNERS,
+  GREETINGS,
+  LOOKS,
+  LOOK_INFO,
+  PATTERNS,
+  TEXT_SIZES,
+  THEMES,
+  THEME_INFO,
+  TILES,
+  appAttrs,
+  defaultPrefs,
+  tilesFor,
+  type Accent,
+  type BarData,
+  type BarPrefs,
+  type City,
+  type Greeting,
+  type TileId,
+} from "@/lib/bar";
 import { short } from "@/lib/format";
 import { NumberInput } from "@/components/number-input";
 import { parseAmount } from "@/lib/numbers";
@@ -68,6 +89,15 @@ export function MyBar({ data, initial, role, nowIso }: { data: BarData; initial:
     const t = window.setInterval(() => setNow(new Date()), 20_000);
     return () => window.clearInterval(t);
   }, []);
+  // Your look applies to the whole app the moment you pick it.
+  useEffect(() => {
+    const app = document.querySelector<HTMLElement>(".app");
+    if (!app) return;
+    for (const [k, v] of Object.entries(appAttrs(prefs))) {
+      if (v === undefined) app.removeAttribute(k);
+      else app.setAttribute(k, v);
+    }
+  }, [prefs]);
   // The notes dock says how many reminders are due.
   useEffect(() => {
     const on = (e: Event) => setRemDue((e as CustomEvent<number>).detail ?? 0);
@@ -372,6 +402,19 @@ function Tile({ id, data, prefs, now, remDue, onSetGoal }: { id: TileId; data: B
 
 /* ------------------------------------------------------------------ customise panel */
 
+function Seg<K extends string>({ value, options, label, onPick }: { value: K; options: Record<K, string>; label: string; onPick: (v: K) => void }) {
+  const keys = Object.keys(options) as K[];
+  return (
+    <div className={`mb-seg${keys.length > 3 ? " four" : ""}`} role="radiogroup" aria-label={label}>
+      {keys.map((k) => (
+        <button key={k} type="button" role="radio" aria-checked={value === k} onClick={() => onPick(k)}>
+          {options[k]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function Customise({
   prefs,
   role,
@@ -416,7 +459,7 @@ function Customise({
         <div className="nd-head mb-head">
           <h2 id={titleId}>
             <SlidersHorizontalIcon size={18} weight="bold" aria-hidden />
-            Make this bar yours
+            Make it yours
           </h2>
           <span className="mb-saved" aria-live="polite">
             {saving ? "Saving…" : "Saved"}
@@ -426,7 +469,77 @@ function Customise({
           </button>
         </div>
         <div className="nd-body mb-body">
-          <p className="mb-intro">Changes show straight away in the bar above, and follow you to any computer you sign in on. Only you see your bar.</p>
+          <p className="mb-intro">Everything changes as you pick it and follows you to any computer you sign in on. Only you see your choices.</p>
+
+          <section className="mb-sec">
+            <h3>Theme for the whole app</h3>
+            <div className="lk-grid" role="radiogroup" aria-label="App theme">
+              {LOOKS.map((l) => (
+                <button key={l} type="button" role="radio" aria-checked={prefs.look === l} className="lk-card" data-look={l} onClick={() => onChange({ look: l })}>
+                  <span className="lk-mini" aria-hidden>
+                    <span className="r">
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                    <span className="s">
+                      <i />
+                      <i />
+                    </span>
+                    <span className="p">
+                      <span>
+                        <i />
+                      </span>
+                      <span>
+                        <i />
+                      </span>
+                      <span className="btn-dot" />
+                    </span>
+                  </span>
+                  <b>{LOOK_INFO[l].name}</b>
+                  <small>{LOOK_INFO[l].feel}</small>
+                  {prefs.look === l && <CheckIcon className="mb-check" size={14} weight="bold" aria-hidden />}
+                </button>
+              ))}
+            </div>
+            <div className="lk-row">
+              <span>Accent colour</span>
+              <div className="lk-accents" role="radiogroup" aria-label="Accent colour">
+                {(Object.keys(ACCENTS) as Accent[]).map((a) => (
+                  <button
+                    key={a}
+                    type="button"
+                    role="radio"
+                    aria-checked={prefs.accent === a}
+                    aria-label={a === "theme" ? "The theme's own accent" : a}
+                    title={a === "theme" ? "The theme's own accent" : a[0].toUpperCase() + a.slice(1)}
+                    className={`lk-acc${a === "theme" ? " theme" : ""}`}
+                    data-look={a === "theme" ? prefs.look : undefined}
+                    style={a === "theme" ? undefined : { background: ACCENTS[a] }}
+                    onClick={() => onChange({ accent: a })}
+                  >
+                    {prefs.accent === a && <CheckIcon size={13} weight="bold" aria-hidden />}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="lk-row">
+              <span>Text size</span>
+              <Seg value={prefs.text} options={TEXT_SIZES} label="Text size" onPick={(text) => onChange({ text })} />
+            </div>
+            <div className="lk-row">
+              <span>Corners</span>
+              <Seg value={prefs.corners} options={CORNERS} label="Corners" onPick={(corners) => onChange({ corners })} />
+            </div>
+            <div className="lk-row">
+              <span>Behind the pages</span>
+              <Seg value={prefs.pattern} options={PATTERNS} label="Background pattern" onPick={(pattern) => onChange({ pattern })} />
+            </div>
+            <label className="check lk-calm">
+              <input type="checkbox" checked={prefs.calm} onChange={(e) => onChange({ calm: e.target.checked })} />
+              Keep things still (no animations)
+            </label>
+          </section>
 
           <section className="mb-sec">
             <h3>You</h3>
@@ -453,7 +566,7 @@ function Customise({
           </section>
 
           <section className="mb-sec">
-            <h3>Look</h3>
+            <h3>Top bar</h3>
             <div className="mb-themes" role="radiogroup" aria-label="Colours">
               {THEMES.map((t) => (
                 <button key={t} type="button" role="radio" aria-checked={prefs.theme === t} className={`mb-theme t-${t}`} onClick={() => onChange({ theme: t })}>

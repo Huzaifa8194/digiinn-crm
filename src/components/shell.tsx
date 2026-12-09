@@ -73,6 +73,7 @@ export function Shell({
   logout,
   strip,
   liveBar,
+  attrs,
   children,
 }: {
   nav: NavItem[];
@@ -83,6 +84,8 @@ export function Shell({
   logout: () => Promise<void>;
   strip: React.ReactNode;
   liveBar?: React.ReactNode;
+  /** The person's chosen look for the whole app (data-look, data-accent…). */
+  attrs?: Record<string, string | undefined>;
   children: React.ReactNode;
 }) {
   const path = usePathname();
@@ -112,7 +115,7 @@ export function Shell({
   };
 
   return (
-    <div className={`app${open ? " nav-open" : ""}`}>
+    <div className={`app${open ? " nav-open" : ""}`} {...attrs}>
       <Suspense fallback={null}>
         <NavProgress />
       </Suspense>
