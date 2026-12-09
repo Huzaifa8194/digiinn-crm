@@ -45,6 +45,7 @@ import { dueLabel, initials, short } from "@/lib/format";
 import { BallMark, Over, lineColor } from "@/components/marks";
 import { Illo } from "@/components/illustrations";
 import { notify } from "@/components/feedback";
+import { EditDealButton } from "../deals/edit-deal";
 
 /* ------------------------------------------------------------------ types */
 
@@ -806,7 +807,7 @@ function QuickPanel({
     if (!deal) return;
     const onKey = (e: KeyboardEvent) => {
       // A confirm box on top closes first.
-      if (e.key === "Escape" && !document.querySelector("dialog.confirm[open]")) onClose();
+      if (e.key === "Escape" && !document.querySelector("dialog.confirm[open], dialog.sheet[open]")) onClose();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -997,6 +998,11 @@ function PanelBody({
         )}
       </section>
 
+      {canEdit && (
+        <div className="dp-fix">
+          <EditDealButton dealId={d.id} className="btn" label="Edit or delete this deal" />
+        </div>
+      )}
       <Link href={`/deals/${d.id}`} className="btn dp-full">
         Open the full deal page (price, handover form, history)
         <ArrowSquareOut size={16} aria-hidden />

@@ -11,7 +11,7 @@ import { requireCan } from "@/lib/auth/rbac";
 import { audit } from "@/lib/audit";
 import { LIFECYCLES, LOST, PIPELINES, PRODUCTS, type DealType } from "@/lib/stages";
 import { getRadar } from "@/lib/data/radar";
-import { nextRef, type Tx } from "@/lib/data/deals";
+import { getDealFormOptions, nextRef, type Tx } from "@/lib/data/deals";
 import {
   CURRENCIES,
   DISCOUNT_LIMIT,
@@ -899,23 +899,112 @@ export async function openRenewalDeal(_: ActionState, form: FormData): Promise<A
 
 /* ---------- Fixing mistakes: edit details, delete a contact, delete the deal ---------- */
 
+const optUuid = z.union([z.literal(""), uuid]).transform((v) => v || null);
 const DealDetails = z.object({
   dealId: uuid,
   title: z.string().trim().min(3, "give the deal a short name of at least 3 characters").max(160),
+  accountId: uuid,
+  type: z.enum(["service", "tender", "product", "partner"]),
+  line: z.enum(["offensive", "grc", "soc", "infra", "appdata", "product"]),
+  product: z.union([z.literal(""), z.enum(PRODUCTS)]),
+  partnerAccountId: optUuid,
+  stage: z.string().trim().min(1).max(60),
+  lostReason: z.string().trim().max(300),
+  call: z.enum(["commit", "best", "pipeline"]),
+  nextStep: z.string().trim().max(200),
+  nextStepDue: optDate,
+  expectedClose: optDate,
   value: money,
   currency: z.enum(CURRENCIES),
   fxRate: fx,
-  expectedClose: optDate,
-  ownerId: uuid,
-  budgetHolder: optText(120),
-  procurementRoute: optText(120),
   effortDays: z.union([z.literal(""), num(z.number().min(0).max(9999))]),
+  triggerKind: z.union([z.literal(""), z.enum(TRIGGER_KINDS.map((t) => t.value) as [string, ...string[]])]),
   triggerFramework: optText(120),
   triggerDeadline: optDate,
+  budgetHolder: optText(120),
+  procurementRoute: optText(120),
+  ownerId: uuid,
+  sourcedById: optUuid,
+  closedById: optUuid,
   tenderNumber: optText(80),
+  tenderPrebid: optDate,
+  tenderSubmission: optDate,
+  tenderBondReturn: optDate,
 });
 
-/** Edit what was typed when the deal was created (name, price, owner, dates). Step and confidence have their own forms. */
+export type DealEditData = {
+  deal: Record<string, string> & { id: string; ref: string; type: DealType };
+  locked: boolean;
+  canDelete: boolean;
+  accounts: { id: string; name: string; city: string | null }[];
+  partners: { id: string; name: string }[];
+  owners: { id: string; name: string }[];
+  /** People who aren't in the owner list any more but are still named on the deal. */
+  extraPeople: { id: string; name: string }[];
+};
+
+/** Everything the "Edit deal" window needs, loaded when it opens (the Deals board doesn't carry it all). */
+export async function loadDealForEdit(dealId: string): Promise<DealEditData | { error: string }> {
+  const user = await requireUser();
+  requireCan(user, "dealEdit");
+  const id = uuid.safeParse(dealId);
+  if (!id.success) return { error: "We couldn't tell which deal this is." };
+  const deal = await loadDeal(id.data);
+  if (!deal) return { error: "This deal no longer exists." };
+  const db = await getDb();
+  const [{ accounts, partners, owners }, [eng]] = await Promise.all([
+    getDealFormOptions(),
+    db.select({ id: schema.engagements.id }).from(schema.engagements).where(eq(schema.engagements.dealId, deal.id)).limit(1),
+  ]);
+  const named = [deal.ownerId, deal.sourcedById, deal.closedById].filter((x): x is string => !!x && !owners.some((o) => o.id === x));
+  const extraPeople = named.length
+    ? await db.select({ id: schema.users.id, name: schema.users.name }).from(schema.users).where(inArray(schema.users.id, named))
+    : [];
+  const s = (v: unknown) => (v === null || v === undefined ? "" : String(v));
+  const locked = deal.handover === "accepted" || !!eng;
+  return {
+    deal: {
+      id: deal.id,
+      ref: deal.ref,
+      type: deal.type,
+      title: deal.title,
+      accountId: deal.accountId,
+      line: deal.line,
+      product: s(deal.product),
+      partnerAccountId: s(deal.partnerAccountId),
+      stage: deal.stage,
+      lostReason: s(deal.lostReason),
+      call: deal.call,
+      nextStep: deal.nextStep,
+      nextStepDue: s(deal.nextStepDue),
+      expectedClose: s(deal.expectedClose),
+      value: s(deal.value),
+      currency: deal.currency,
+      fxRate: s(deal.fxRate),
+      effortDays: deal.effortDays ? String(Number(deal.effortDays)) : "",
+      triggerKind: s(deal.triggerKind),
+      triggerFramework: s(deal.triggerFramework),
+      triggerDeadline: s(deal.triggerDeadline),
+      budgetHolder: s(deal.budgetHolder),
+      procurementRoute: s(deal.procurementRoute),
+      ownerId: s(deal.ownerId),
+      sourcedById: s(deal.sourcedById),
+      closedById: s(deal.closedById),
+      tenderNumber: s(deal.tenderNumber),
+      tenderPrebid: s(deal.tenderPrebid),
+      tenderSubmission: s(deal.tenderSubmission),
+      tenderBondReturn: s(deal.tenderBondReturn),
+    },
+    locked,
+    canDelete: !locked && (user.role === "admin" || deal.ownerId === user.id),
+    accounts: accounts.map((a) => ({ id: a.id, name: a.name, city: a.city })),
+    partners: partners.map((a) => ({ id: a.id, name: a.name })),
+    owners,
+    extraPeople,
+  };
+}
+
+/** Edit anything about a deal. A step change goes through the same rules as "Move to step" (won → handover, lost → reason). */
 export async function updateDealDetails(_: ActionState, form: FormData): Promise<ActionState> {
   const user = await requireUser();
   requireCan(user, "dealEdit");
@@ -927,47 +1016,104 @@ export async function updateDealDetails(_: ActionState, form: FormData): Promise
     return {
       error: firstIssue(p.error, {
         title: "the deal name",
+        accountId: "the client",
         value: "the price",
         fxRate: "the exchange rate",
         ownerId: "who owns it",
         effortDays: "the size of the work",
         expectedClose: "the expected signing date",
+        nextStepDue: "the next-step date",
+        stage: "the step",
       }),
     };
   const v = p.data;
+  if (v.type === "product" && v.line !== "product") return { error: "Product deals use the Products service. Pick Products under Service." };
+  if (v.line === "product" && !v.product) return { error: "Pick which product." };
+  if (v.type === "partner" && !v.partnerAccountId) return { error: "Pick the partner who registered this deal." };
+  if (v.nextStep && v.nextStep.length < 3) return { error: "Write the next step in at least 3 characters, or leave it empty." };
+
   const deal = await loadDeal(v.dealId);
   if (!deal) return { error: "This deal no longer exists." };
   const db = await getDb();
-  const [owner] = await db
-    .select({ id: schema.users.id })
-    .from(schema.users)
-    .where(and(eq(schema.users.id, v.ownerId), eq(schema.users.active, true), inArray(schema.users.role, ["sales", "admin"])))
-    .limit(1);
-  if (!owner) return { error: "Pick an owner from the list: they must be an active sales person or admin." };
+  const [eng] = await db.select({ id: schema.engagements.id }).from(schema.engagements).where(eq(schema.engagements.dealId, deal.id)).limit(1);
+  const locked = deal.handover === "accepted" || !!eng;
+  if (locked && (v.type !== deal.type || v.stage !== deal.stage || v.accountId !== deal.accountId))
+    return { error: "Delivery has started a project from this deal, so its kind, step and client are locked. Everything else can still change." };
+
+  const stageChange = v.stage !== deal.stage;
+  if (stageChange || v.type !== deal.type) {
+    if (v.stage !== LOST && !stagesOf(v.type).includes(v.stage)) return { error: "Pick a step from the list for this kind of deal." };
+    if (stageChange && v.stage === LOST && v.lostReason.length < 5) return { error: "Say why the deal was lost (at least 5 characters)." };
+  }
+
+  const ids = [v.ownerId, v.sourcedById, v.closedById].filter((x): x is string => !!x);
+  const people = await db.select({ id: schema.users.id, role: schema.users.role, active: schema.users.active }).from(schema.users).where(inArray(schema.users.id, ids));
+  const owner = people.find((x) => x.id === v.ownerId);
+  if (!owner || (v.ownerId !== deal.ownerId && (!owner.active || !["sales", "admin"].includes(owner.role))))
+    return { error: "Pick an owner from the list: they must be an active sales person or admin." };
+  if (ids.some((x) => !people.some((u) => u.id === x))) return { error: "One of the people picked no longer exists. Reload and pick again." };
+  const accs = await db
+    .select({ id: schema.accounts.id })
+    .from(schema.accounts)
+    .where(inArray(schema.accounts.id, [v.accountId, ...(v.partnerAccountId ? [v.partnerAccountId] : [])]));
+  if (!accs.some((a) => a.id === v.accountId)) return { error: "That client no longer exists. Pick another one." };
+  if (v.partnerAccountId && !accs.some((a) => a.id === v.partnerAccountId)) return { error: "That partner no longer exists. Pick another one." };
 
   const next = {
     title: v.title,
+    accountId: v.accountId,
+    type: v.type,
+    line: v.type === "product" ? ("product" as const) : v.line,
+    product: v.line === "product" || v.type === "product" ? v.product || null : null,
+    partnerAccountId: v.type === "partner" ? v.partnerAccountId : null,
+    call: v.call,
+    nextStep: v.nextStep,
+    nextStepDue: v.nextStepDue,
+    expectedClose: v.expectedClose,
     value: v.value.toFixed(2),
     currency: v.currency,
     fxRate: v.currency === "PKR" ? "1" : v.fxRate.toFixed(4),
-    expectedClose: v.expectedClose,
-    ownerId: v.ownerId,
-    budgetHolder: v.budgetHolder,
-    procurementRoute: v.procurementRoute,
     effortDays: v.effortDays === "" ? null : v.effortDays.toFixed(1),
+    triggerKind: (v.triggerKind || null) as (typeof schema.deals.$inferInsert)["triggerKind"],
     triggerFramework: v.triggerFramework,
     triggerDeadline: v.triggerDeadline,
+    budgetHolder: v.budgetHolder,
+    procurementRoute: v.procurementRoute,
+    ownerId: v.ownerId,
+    sourcedById: v.sourcedById,
+    ...(deal.stage === "Won" && !stageChange ? { closedById: v.closedById } : {}),
     tenderNumber: v.tenderNumber,
+    tenderPrebid: v.tenderPrebid,
+    tenderSubmission: v.tenderSubmission,
+    tenderBondReturn: v.tenderBondReturn,
+    ...(deal.stage === LOST && !stageChange && v.lostReason.length >= 5 ? { lostReason: v.lostReason } : {}),
   };
   const before = deal as unknown as Record<string, unknown>;
-  const changed = (Object.keys(next) as (keyof typeof next)[]).filter((k) => {
-    const a = before[k] ?? null;
-    const b = next[k] ?? null;
-    return a === null || b === null ? a !== b : Number.isNaN(Number(a)) || Number.isNaN(Number(b)) ? String(a) !== String(b) : Number(a) !== Number(b);
-  });
-  if (!changed.length) return { ok: "Nothing changed.", next: "Everything matches what was already saved." };
-  await db.update(schema.deals).set({ ...next, updatedAt: new Date() }).where(eq(schema.deals.id, v.dealId));
-  await audit({ actorId: user.id, actorEmail: user.email, action: "deal.edit", entityType: "deal", entityId: v.dealId, fields: changed, ...(await requestMeta()) });
+  const same = (a: unknown, b: unknown) => {
+    a = a ?? null;
+    b = b ?? null;
+    if (a === null || b === null) return a === b;
+    const na = Number(a);
+    const nb = Number(b);
+    return !Number.isNaN(na) && !Number.isNaN(nb) && String(a).trim() !== "" ? na === nb : String(a) === String(b);
+  };
+  const changed = (Object.keys(next) as (keyof typeof next)[]).filter((k) => !same(before[k], next[k]));
+  if (!changed.length && !stageChange) return { ok: "Nothing changed.", next: "Everything matches what was already saved." };
+
+  if (changed.length) {
+    await db.update(schema.deals).set({ ...next, updatedAt: new Date() }).where(eq(schema.deals.id, v.dealId));
+    await audit({ actorId: user.id, actorEmail: user.email, action: "deal.edit", entityType: "deal", entityId: v.dealId, fields: changed, ...(await requestMeta()) });
+  }
+  if (stageChange) {
+    const fd = new FormData();
+    fd.set("dealId", v.dealId);
+    fd.set("stage", v.stage);
+    fd.set("lostReason", v.lostReason);
+    const r = await changeStage(undefined, fd);
+    if (r?.error) return { error: changed.length ? `Details saved, but the step didn't change: ${r.error}` : r.error };
+    refresh(v.dealId, true);
+    return { ok: changed.length ? `Deal saved and moved to ${v.stage}.` : `Deal moved to ${v.stage}.`, next: r?.next };
+  }
   refresh(v.dealId);
   return { ok: "Deal details saved.", next: "The Deals board and forecast use the new details straight away." };
 }

@@ -237,3 +237,7 @@ dialog.db-panel[open] { animation: panel-in 240ms var(--ease-out); }
 @media (prefers-reduced-motion: reduce) {
   .dc.lifted { transform: none; }
 }
+
+/* Quick panel: edit / delete the deal */
+.dp-fix { display: flex; }
+.dp-fix .btn { width: 100%; justify-content: center; }

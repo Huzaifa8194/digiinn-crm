@@ -91,14 +91,6 @@ fieldset.field { border: 0; padding: 0; margin: 0; min-width: 0; }
 .pick:has(input:checked) { border-color: var(--ink); background: var(--gold-tint); }
 .pick:has(input:focus-visible) { outline: 2px solid var(--gold); outline-offset: 1px; }
 
-/* ---------- Sheet (dialog) ---------- */
-dialog.sheet .sheet-h { display: flex; align-items: center; gap: 8px; padding: 0 8px 0 16px; min-height: 48px; background: var(--black); color: #fff; }
-dialog.sheet .sheet-h h2 { font: 700 15px var(--f-label); letter-spacing: 0.05em; text-transform: uppercase; }
-dialog.sheet .sheet-h .icon-btn { margin-left: auto; color: #fff; }
-@media (hover: hover) and (pointer: fine) { dialog.sheet .sheet-h .icon-btn:hover { background: var(--black-2); border-color: var(--black-rule); } }
-dialog.sheet .sheet-b { padding: 16px; max-height: calc(100dvh - 120px); overflow-y: auto; }
-.sheet-intro { margin-bottom: 12px; font-size: 13.5px; color: #2f3a33; line-height: 1.45; }
-.sheet-form { display: flex; flex-direction: column; gap: 12px; }
 
 /* ---------- Section headings with an icon ---------- */
 .panel-h .ph-ico { display: inline-grid; place-items: center; color: var(--gold); }

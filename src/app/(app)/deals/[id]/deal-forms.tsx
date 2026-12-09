@@ -1,10 +1,10 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useState } from "react";
 import { useKeptAction } from "@/components/keep-form";
 import { NumberInput } from "@/components/number-input";
 import { parseAmount } from "@/lib/numbers";
-import { Pencil, Plus, Trash2, X } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { Envelope, FileText, NotePencil, Phone, PhoneSlash, Signature, UsersThree, type Icon } from "@phosphor-icons/react";
 import {
   acceptHandover,
@@ -14,7 +14,6 @@ import {
   createProposal,
   deleteDeal,
   deleteTouch,
-  updateDealDetails,
   logTouch,
   rejectHandover,
   saveHandover,
@@ -744,141 +743,6 @@ export function DecideHandover({ dealId, client }: { dealId: string; client: str
 }
 
 /* ---------- Fixing mistakes ---------- */
-
-export type DealEditable = {
-  id: string;
-  ref: string;
-  title: string;
-  value: string;
-  currency: Currency;
-  fxRate: string;
-  expectedClose: string | null;
-  ownerId: string | null;
-  budgetHolder: string | null;
-  procurementRoute: string | null;
-  effortDays: string | null;
-  triggerFramework: string | null;
-  triggerDeadline: string | null;
-  tenderNumber: string | null;
-  isTender: boolean;
-};
-
-const fmtMoney = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
-
-/** "Edit details" button and sheet: fix the name, price, owner and dates typed when the deal was made. */
-export function EditDealDetails({ deal, owners }: { deal: DealEditable; owners: { id: string; name: string }[] }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [state, run, , ref] = useKeptAction(updateDealDetails, "always");
-  useFeedback(state);
-  const [cur, setCur] = useState<Currency>(deal.currency);
-  const [rate, setRate] = useState(fmtMoney.format(Number(deal.fxRate)));
-  useEffect(() => {
-    if (state?.ok) dialog.current?.close();
-  }, [state]);
-  return (
-    <>
-      <button type="button" className="btn sm" onClick={() => dialog.current?.showModal()}>
-        <Pencil strokeWidth={1.75} width={14} height={14} aria-hidden />
-        Edit details
-      </button>
-      <dialog ref={dialog} className="sheet" aria-label="Edit deal details">
-        <div className="sheet-h">
-          <h2>Edit deal details</h2>
-          <button type="button" className="icon-btn" aria-label="Close" onClick={() => dialog.current?.close()}>
-            <X strokeWidth={1.75} width={16} height={16} />
-          </button>
-        </div>
-        <div className="sheet-b">
-          <p className="sheet-intro">Fix anything typed wrongly. To change the step or how sure you are, use “Update this deal”.</p>
-          <form ref={ref} action={run} className="stack dd-form" noValidate>
-            <input type="hidden" name="dealId" value={deal.id} />
-            <div className="form-grid">
-              <label className="field full">
-                <span>Deal name (required)</span>
-                <input className="input" name="title" defaultValue={deal.title} required minLength={3} maxLength={160} />
-              </label>
-              <label className="field">
-                <span>Price</span>
-                <NumberInput name="value" unit={cur} defaultValue={fmtMoney.format(Number(deal.value))} />
-              </label>
-              <label className="field">
-                <span>Currency</span>
-                <select
-                  className="select"
-                  name="currency"
-                  value={cur}
-                  onChange={(e) => {
-                    const c = e.target.value as Currency;
-                    setCur(c);
-                    setRate(String(FX_DEFAULT[c]));
-                  }}
-                >
-                  {CURRENCIES.map((c) => (
-                    <option key={c}>{c}</option>
-                  ))}
-                </select>
-              </label>
-              {cur !== "PKR" && (
-                <label className="field">
-                  <span>Exchange rate (PKR per {cur})</span>
-                  <NumberInput name="fxRate" value={rate} onValueChange={setRate} />
-                </label>
-              )}
-              <label className="field">
-                <span>Owner</span>
-                <select className="select" name="ownerId" defaultValue={deal.ownerId ?? ""}>
-                  {!deal.ownerId && <option value="">Pick someone</option>}
-                  {owners.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      {o.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="field">
-                <span>Expected to sign by</span>
-                <input className="input" type="date" name="expectedClose" defaultValue={deal.expectedClose ?? ""} />
-              </label>
-              <label className="field">
-                <span>Size of the work (days)</span>
-                <NumberInput name="effortDays" defaultValue={deal.effortDays ? String(Number(deal.effortDays)) : ""} />
-              </label>
-              <label className="field">
-                <span>Who holds the budget</span>
-                <input className="input" name="budgetHolder" defaultValue={deal.budgetHolder ?? ""} maxLength={120} />
-              </label>
-              <label className="field">
-                <span>How they buy</span>
-                <input className="input" name="procurementRoute" defaultValue={deal.procurementRoute ?? ""} maxLength={120} />
-              </label>
-              <label className="field">
-                <span>Rule or standard behind it</span>
-                <input className="input" name="triggerFramework" defaultValue={deal.triggerFramework ?? ""} maxLength={120} />
-              </label>
-              <label className="field">
-                <span>Their deadline</span>
-                <input className="input" type="date" name="triggerDeadline" defaultValue={deal.triggerDeadline ?? ""} />
-              </label>
-              {deal.isTender && (
-                <label className="field">
-                  <span>Tender number</span>
-                  <input className="input" name="tenderNumber" defaultValue={deal.tenderNumber ?? ""} maxLength={80} />
-                </label>
-              )}
-            </div>
-            <FormMsg state={state} />
-            <div className="row">
-              <SubmitButton className="btn dark">Save changes</SubmitButton>
-              <button type="button" className="btn ghost" onClick={() => dialog.current?.close()}>
-                Cancel
-              </button>
-            </div>
-          </form>
-        </div>
-      </dialog>
-    </>
-  );
-}
 
 /** Delete a deal made by mistake. Asks for the deal's reference so it can't happen by accident. */
 export function DeleteDeal({ dealId, dealRef, title }: { dealId: string; dealRef: string; title: string }) {
