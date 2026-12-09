@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { NavProgress } from "@/components/nav-progress";
 import {
   ListChecks,
   Tray,
@@ -112,6 +113,9 @@ export function Shell({
 
   return (
     <div className={`app${open ? " nav-open" : ""}`}>
+      <Suspense fallback={null}>
+        <NavProgress />
+      </Suspense>
       <div className="mobile-top">
         <button className="icon-btn" aria-label="Open navigation" aria-expanded={open} onClick={() => setOpen(true)}>
           <List size={22} />

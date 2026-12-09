@@ -955,7 +955,7 @@ function PanelBody({
 
       <section className="dp-sec">
         <h3>Recent contact</h3>
-        <Over balls={d.balls} />
+        <Over balls={d.balls} size="lg" />
         {editable && (
           <form
             className="dp-touch"

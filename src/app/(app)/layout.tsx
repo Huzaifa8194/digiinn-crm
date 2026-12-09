@@ -10,6 +10,8 @@ import { Shell, type NavItem } from "@/components/shell";
 import { ScoreStrip } from "@/components/score-strip";
 import { FeedbackToaster } from "@/components/feedback";
 import { WelcomeTour } from "@/components/welcome-tour";
+import { NotesDock } from "@/components/notes-dock";
+import { notesFor } from "@/lib/data/notes";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +19,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const user = await requireUser({ allowMustChange: true });
   const db = await getDb();
 
-  const [chase, [{ newLeads }], [{ pending }], live] = await Promise.all([
+  const [myNotes, chase, [{ newLeads }], [{ pending }], live] = await Promise.all([
+    // Never let notes take the whole app down (e.g. before `npm run db:migrate` has added the table).
+    notesFor(user.id).catch((err) => {
+      console.error("notes: couldn't load", err instanceof Error ? err.message : err);
+      return [];
+    }),
     getChase(),
     db.select({ newLeads: sql<number>`count(*)::int` }).from(schema.leads).where(eq(schema.leads.status, "new")),
     db.select({ pending: sql<number>`count(*)::int` }).from(schema.deals).where(eq(schema.deals.handover, "pending")),
@@ -90,6 +97,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       {children}
       <FeedbackToaster />
       <WelcomeTour name={user.name.split(" ")[0]} role={user.role} />
+      <NotesDock initial={myNotes} />
     </Shell>
   );
 }

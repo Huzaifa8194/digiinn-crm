@@ -203,3 +203,4 @@
 .dd-touch-del { display: inline-flex; margin-left: 4px; }
 .dd-touch-del .icon-btn { opacity: .55; }
 .dd-touch-del .icon-btn:hover, .dd-touch-del .icon-btn:focus-visible { opacity: 1; }
+.dd-timeline .tl-out { font-weight: 500; color: var(--mute); }

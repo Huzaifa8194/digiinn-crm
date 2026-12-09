@@ -358,3 +358,28 @@ export const auditLog = pgTable(
   },
   (t) => [index("audit_at_idx").on(t.at), uniqueIndex("audit_hash_idx").on(t.hash)],
 );
+
+/**
+ * Personal sticky notes and reminders, private to their owner. A reminder has a time and,
+ * optionally, the page it was set from (so "remind me about this deal" opens the deal).
+ */
+export const notes = pgTable(
+  "notes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<"note" | "reminder">().notNull(),
+    body: text("body").notNull().default(""),
+    color: text("color").$type<"yellow" | "green" | "blue" | "pink" | "white">().notNull().default("yellow"),
+    pinned: boolean("pinned").notNull().default(false),
+    remindAt: ts("remind_at"),
+    doneAt: ts("done_at"),
+    href: text("href"),
+    hrefLabel: text("href_label"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("notes_user_idx").on(t.userId, t.kind), index("notes_remind_idx").on(t.remindAt)],
+);

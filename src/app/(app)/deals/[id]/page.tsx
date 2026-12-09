@@ -7,11 +7,11 @@ import { requireUser } from "@/lib/auth/session";
 import { can, requireCan } from "@/lib/auth/rbac";
 import { getDeal, type DealDetail } from "@/lib/data/deals";
 import { canWorkOn } from "@/lib/data/engagements";
-import { BallLegend, BallMark, CallMark, Due, LineChip, Over } from "@/components/marks";
+import { BallMark, CallMark, Due, LineChip, Over } from "@/components/marks";
 import { PageGuide, Term, Visibility } from "@/components/help";
 import { FlashFromUrl } from "@/components/feedback";
 import { Illo } from "@/components/illustrations";
-import { PIPELINES, LOST } from "@/lib/stages";
+import { BALLS, PIPELINES, LOST } from "@/lib/stages";
 import { daysFrom, fmtDate, fmtDay, fmtFull, fmtTime, short } from "@/lib/format";
 import { DEAL_TYPES, packetChecks, stepMeans, touchLabel, triggerLabel, workingDaysLeft, type Call, type Currency } from "../rules";
 import { PacketMeter } from "../form-bits";
@@ -296,10 +296,7 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
               Recent contact <span className="aside">last 6, newest on the right</span>
             </h2>
             <div className="panel-b stack">
-              <div className="dd-over-big">
-                <Over balls={d.balls} />
-              </div>
-              <BallLegend />
+              <Over balls={d.balls} size="lg" />
               {canEdit && !isLost && (
                 <>
                   <h3 className="dd-sub-h">Log a contact</h3>
@@ -319,7 +316,10 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
                   <li key={t.id}>
                     {t.ball ? <BallMark ball={t.ball} /> : <i className="ball empty" aria-hidden />}
                     <div>
-                      <b>{touchLabel(t.kind)}</b>
+                      <b>
+                        {touchLabel(t.kind)}
+                        {t.ball && <span className="tl-out"> · {BALLS[t.ball].label}</span>}
+                      </b>
                       {t.note && <p>{t.note}</p>}
                       {t.userName && <small>{t.userName}</small>}
                     </div>
