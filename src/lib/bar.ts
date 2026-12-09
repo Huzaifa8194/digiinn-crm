@@ -4,6 +4,7 @@
  * and the browser (the bar and its customise panel). No server-only imports here.
  */
 import { z } from "zod";
+import { BOARDS, FONTS, PAPERS, PETS, PET_COLORS } from "@/lib/notes-style";
 
 export const TILE_IDS = ["myGoal", "todo", "myDeals", "teamGoal", "pace", "reminders", "leads", "handovers", "weeks", "clock"] as const;
 export type TileId = (typeof TILE_IDS)[number];
@@ -91,6 +92,13 @@ export const BarPrefsSchema = z.object({
   corners: z.enum(keys(CORNERS)).default("soft"),
   pattern: z.enum(keys(PATTERNS)).default("plain"),
   calm: z.boolean().default(false),
+  pet: z.enum(keys(PETS)).default("cat"),
+  petName: z.string().trim().max(24).default(""),
+  petColor: z.union([z.enum(keys(PET_COLORS)), z.literal("")]).default(""),
+  board: z.enum(keys(BOARDS)).default("cork"),
+  notePaper: z.enum(keys(PAPERS)).default("yellow"),
+  noteFont: z.enum(keys(FONTS)).default("hand"),
+  tilt: z.boolean().default(true),
   name: z.string().trim().max(40).default(""),
   greeting: z.enum(Object.keys(GREETINGS) as [Greeting, ...Greeting[]]).default("time"),
   focus: z.string().trim().max(140).default(""),

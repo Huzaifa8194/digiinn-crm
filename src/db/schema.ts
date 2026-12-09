@@ -372,7 +372,8 @@ export const notes = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     kind: text("kind").$type<"note" | "reminder">().notNull(),
     body: text("body").notNull().default(""),
-    color: text("color").$type<"yellow" | "green" | "blue" | "pink" | "white">().notNull().default("yellow"),
+    /** "paper~font~sticker", e.g. "kraft~hand~star" (see lib/notes-style). */
+    color: text("color").notNull().default("yellow"),
     pinned: boolean("pinned").notNull().default(false),
     remindAt: ts("remind_at"),
     doneAt: ts("done_at"),

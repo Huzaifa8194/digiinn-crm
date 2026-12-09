@@ -8,6 +8,7 @@ import { getChase } from "@/lib/data/scoreboard";
 import { initials } from "@/lib/format";
 import { Shell, type NavItem } from "@/components/shell";
 import { MyBar } from "@/components/my-bar";
+import { PrefsProvider } from "@/components/prefs";
 import { getBarData, getBarPrefs } from "@/lib/data/bar";
 import { appAttrs } from "@/lib/bar";
 import { FeedbackToaster } from "@/components/feedback";
@@ -91,6 +92,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   ) : undefined;
 
   return (
+    <PrefsProvider initial={barPrefs} role={user.role}>
     <Shell
       nav={nav}
       user={{ name: user.name, initials: initials(user.name), role: user.role, title: user.title }}
@@ -98,7 +100,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       weeks={chase.quarter.weeks}
       quarter={chase.quarter.label}
       logout={logoutAction}
-      strip={<MyBar data={barData} initial={barPrefs} role={user.role} nowIso={new Date().toISOString()} />}
+      strip={<MyBar data={barData} nowIso={new Date().toISOString()} />}
       liveBar={liveBar}
       attrs={appAttrs(barPrefs)}
     >
@@ -107,5 +109,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <WelcomeTour name={user.name.split(" ")[0]} role={user.role} />
       <NotesDock initial={myNotes} />
     </Shell>
+    </PrefsProvider>
   );
 }

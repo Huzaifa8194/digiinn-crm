@@ -6,7 +6,8 @@ export type MyNote = {
   id: string;
   kind: "note" | "reminder";
   body: string;
-  color: "yellow" | "green" | "blue" | "pink" | "white";
+  /** The note's look, "paper~font~sticker" (see lib/notes-style). */
+  color: string;
   pinned: boolean;
   remindAt: string | null;
   doneAt: string | null;

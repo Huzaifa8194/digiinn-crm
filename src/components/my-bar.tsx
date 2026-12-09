@@ -1,8 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, useState, useTransition } from "react";
-import { toast } from "sonner";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   AlarmIcon,
   ArrowCounterClockwiseIcon,
@@ -15,6 +14,7 @@ import {
   HandshakeIcon,
   ListChecksIcon,
   MoonStarsIcon,
+  PawPrintIcon,
   PencilSimpleIcon,
   SlidersHorizontalIcon,
   SpeedometerIcon,
@@ -26,7 +26,7 @@ import {
   XIcon,
   type Icon,
 } from "@phosphor-icons/react";
-import { saveBarPrefs } from "@/lib/actions/prefs";
+import { usePrefs } from "@/components/prefs";
 import {
   ACCENTS,
   CITIES,
@@ -39,7 +39,6 @@ import {
   THEMES,
   THEME_INFO,
   TILES,
-  appAttrs,
   defaultPrefs,
   tilesFor,
   type Accent,
@@ -75,49 +74,24 @@ const TILE_ICON: Record<TileId, Icon> = {
  * Your bar: the strip across the top of every page, shaped by each person. A greeting by name,
  * today's focus in their own words, and the tiles they chose, in their order, in the look they like.
  */
-export function MyBar({ data, initial, role, nowIso }: { data: BarData; initial: BarPrefs; role: string; nowIso: string }) {
-  const [prefs, setPrefs] = useState<BarPrefs>(initial);
+export function MyBar({ data, nowIso }: { data: BarData; nowIso: string }) {
+  const { prefs, update, saving, role } = usePrefs();
   const [now, setNow] = useState(() => new Date(nowIso));
   const [open, setOpen] = useState(false);
   const [goalFocus, setGoalFocus] = useState(false);
   const [remDue, setRemDue] = useState(data.remindersDue);
-  const [saving, start] = useTransition();
-  const timer = useRef<number | null>(null);
 
   // Clocks and the greeting move with real time.
   useEffect(() => {
     const t = window.setInterval(() => setNow(new Date()), 20_000);
     return () => window.clearInterval(t);
   }, []);
-  // Your look applies to the whole app the moment you pick it.
-  useEffect(() => {
-    const app = document.querySelector<HTMLElement>(".app");
-    if (!app) return;
-    for (const [k, v] of Object.entries(appAttrs(prefs))) {
-      if (v === undefined) app.removeAttribute(k);
-      else app.setAttribute(k, v);
-    }
-  }, [prefs]);
   // The notes dock says how many reminders are due.
   useEffect(() => {
     const on = (e: Event) => setRemDue((e as CustomEvent<number>).detail ?? 0);
     window.addEventListener("notes:due", on);
     return () => window.removeEventListener("notes:due", on);
   }, []);
-
-  const update = (patch: Partial<BarPrefs>) => {
-    const next = { ...prefs, ...patch };
-    setPrefs(next);
-    if (timer.current) window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(
-      () =>
-        start(async () => {
-          const r = await saveBarPrefs(next);
-          if (r.error) toast.error(r.error);
-        }),
-      500,
-    );
-  };
 
   const h = hourIn(now, TZ);
   const GreetIcon = h >= 5 && h < 17 ? SunIcon : h >= 17 && h < 20 ? SunHorizonIcon : MoonStarsIcon;
@@ -563,6 +537,21 @@ function Customise({
                 <input className="input" value={prefs.focus} maxLength={140} placeholder="Close the NBP renewal before Friday" onChange={(e) => onChange({ focus: e.target.value })} />
               </label>
             </div>
+          </section>
+
+          <section className="mb-sec">
+            <h3>Your pet &amp; sticky notes</h3>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                ref.current?.close();
+                window.dispatchEvent(new CustomEvent("notes:open", { detail: "style" }));
+              }}
+            >
+              <PawPrintIcon size={15} weight="duotone" aria-hidden />
+              Choose your pet, note papers and board
+            </button>
           </section>
 
           <section className="mb-sec">

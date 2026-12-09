@@ -5,6 +5,7 @@ import { z } from "zod";
 import { getDb, schema } from "@/db";
 import { requireUser } from "@/lib/auth/session";
 import { notesFor, type MyNote } from "@/lib/data/notes";
+import { isNoteStyle } from "@/lib/notes-style";
 
 /**
  * Personal sticky notes and reminders. Private to whoever wrote them: every query is scoped to the
@@ -15,7 +16,6 @@ import { notesFor, type MyNote } from "@/lib/data/notes";
 export type { MyNote };
 export type NotesResult = { notes: MyNote[]; error?: string };
 
-const COLORS = ["yellow", "green", "blue", "pink", "white"] as const;
 const id = z.uuid();
 // Only links inside the CRM: a path, never another site.
 const href = z
@@ -30,7 +30,7 @@ const list = notesFor;
 const NoteIn = z.object({
   id: id.optional(),
   body: z.string().max(4000, "A note holds up to 4,000 characters."),
-  color: z.enum(COLORS).default("yellow"),
+  color: z.string().refine(isNoteStyle, "That note style isn't one we know.").default("yellow"),
   pinned: z.boolean().default(false),
 });
 
@@ -119,7 +119,7 @@ export async function deleteNote(noteId: string): Promise<NotesResult> {
 /** Put back a note or reminder that was just deleted (the "Undo" in the toast). */
 export async function restoreNote(n: MyNote): Promise<NotesResult> {
   const user = await requireUser();
-  const ok = id.safeParse(n.id).success && (n.kind === "note" || n.kind === "reminder") && COLORS.includes(n.color) && n.body.length <= 4000;
+  const ok = id.safeParse(n.id).success && (n.kind === "note" || n.kind === "reminder") && isNoteStyle(n.color) && n.body.length <= 4000;
   if (ok && href.safeParse(n.href).success) {
     const db = await getDb();
     await db

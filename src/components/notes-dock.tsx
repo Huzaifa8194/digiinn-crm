@@ -4,7 +4,26 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { AlarmIcon, BellRingingIcon, CheckIcon, LinkSimpleIcon, NoteIcon, PlusIcon, PushPinIcon, TrashIcon, XIcon } from "@phosphor-icons/react";
+import { AlarmIcon, BellRingingIcon, CheckIcon, LinkSimpleIcon, NoteIcon, PaletteIcon, PawPrintIcon, PlusIcon, PushPinIcon, TrashIcon, XIcon } from "@phosphor-icons/react";
+import { Pet, type Mood } from "@/components/pet";
+import { usePrefs } from "@/components/prefs";
+import {
+  BOARDS,
+  DARK_BOARDS,
+  FONTS,
+  PAPERS,
+  PETS,
+  PET_COLORS,
+  STICKERS,
+  formatNoteStyle,
+  parseNoteStyle,
+  type Board,
+  type NoteFont,
+  type Paper,
+  type Pet as PetKind,
+  type PetColor,
+  type Sticker,
+} from "@/lib/notes-style";
 import {
   deleteNote,
   restoreNote,
@@ -54,8 +73,6 @@ function whenLabel(iso: string, now: Date): { text: string; tone: "late" | "soon
   return { text: `${dayFmt.format(d)}, ${timeFmt.format(d)}`, tone: "" };
 }
 
-const COLORS: MyNote["color"][] = ["yellow", "green", "blue", "pink", "white"];
-const COLOR_NAME: Record<MyNote["color"], string> = { yellow: "Yellow", green: "Green", blue: "Blue", pink: "Pink", white: "White" };
 
 /* ------------------------------------------------------------------ dock */
 
@@ -67,7 +84,14 @@ const COLOR_NAME: Record<MyNote["color"], string> = { yellow: "Yellow", green: "
 export function NotesDock({ initial }: { initial: MyNote[] }) {
   const [items, setItems] = useState<MyNote[]>(initial);
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<"reminders" | "notes">("reminders");
+  const [tab, setTab] = useState<"reminders" | "notes" | "style">("reminders");
+  const { prefs } = usePrefs();
+  const [happy, setHappy] = useState(false);
+  const [hi, setHi] = useState(false);
+  const cheer = useCallback(() => {
+    setHappy(true);
+    window.setTimeout(() => setHappy(false), 2400);
+  }, []);
   const [now, setNow] = useState(() => new Date());
   const [, start] = useTransition();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -108,19 +132,37 @@ export function NotesDock({ initial }: { initial: MyNote[] }) {
         ) : (
           "Reminder"
         ),
-        action: { label: "Done", onClick: () => run(() => setReminderDone(r.id, true)) },
+        action: {
+          label: "Done",
+          onClick: () => {
+            cheer();
+            run(() => setReminderDone(r.id, true));
+          },
+        },
         cancel: { label: "Snooze 1 h", onClick: () => run(() => snoozeReminder(r.id, 60)) },
       });
     }
-  }, [due, run]);
+  }, [due, run, cheer]);
+
+  // Say hello once per visit, then get out of the way.
+  useEffect(() => {
+    if (sessionStorage.getItem("pet:hi")) return;
+    sessionStorage.setItem("pet:hi", "1");
+    const a = window.setTimeout(() => setHi(true), 900);
+    const b = window.setTimeout(() => setHi(false), 6500);
+    return () => {
+      window.clearTimeout(a);
+      window.clearTimeout(b);
+    };
+  }, []);
 
   // Tell the top bar how many are due, and let its Reminders tile open this drawer.
   useEffect(() => {
     window.dispatchEvent(new CustomEvent("notes:due", { detail: due.length }));
   }, [due.length]);
   useEffect(() => {
-    const o = () => {
-      setTab("reminders");
+    const o = (e: Event) => {
+      setTab((e as CustomEvent<string>).detail === "style" ? "style" : "reminders");
       setOpen(true);
     };
     window.addEventListener("notes:open", o);
@@ -156,17 +198,45 @@ export function NotesDock({ initial }: { initial: MyNote[] }) {
     });
   };
 
+  const pet = prefs.pet;
+  const petName = prefs.petName || (pet !== "none" ? PETS[pet].name : "");
+  const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hour12: false, timeZone: "Asia/Karachi" }).format(now)) % 24;
+  const mood: Mood = happy ? "happy" : due.length ? "alert" : hour >= 22 || hour < 6 ? "sleep" : "idle";
+  const bubble = due.length
+    ? `${due.length} reminder${due.length > 1 ? "s" : ""} due!`
+    : happy
+      ? "Yay, done!"
+      : hi
+        ? `Hi, I'm ${petName}. I keep your notes.`
+        : "";
+
   return (
     <>
-      <button type="button" className={`nd-fab${due.length ? " has-due" : ""}`} onClick={() => setOpen(true)} aria-haspopup="dialog" title="Notes & reminders (Alt+N)">
-        <NoteIcon size={18} weight="duotone" aria-hidden />
-        <span>Notes &amp; reminders</span>
-        {due.length > 0 && (
-          <b className="nd-badge" aria-label={`${due.length} due`}>
-            {due.length}
-          </b>
-        )}
-      </button>
+      {pet === "none" ? (
+        <button type="button" className={`nd-fab${due.length ? " has-due" : ""}`} onClick={() => setOpen(true)} aria-haspopup="dialog" title="Notes & reminders (Alt+N)">
+          <NoteIcon size={18} weight="duotone" aria-hidden />
+          <span>Notes &amp; reminders</span>
+          {due.length > 0 && (
+            <b className="nd-badge" aria-label={`${due.length} due`}>
+              {due.length}
+            </b>
+          )}
+        </button>
+      ) : (
+        <button
+          type="button"
+          className={`nd-pet${due.length ? " has-due" : ""}`}
+          onClick={() => setOpen(true)}
+          aria-haspopup="dialog"
+          aria-label={`${petName}: notes and reminders${due.length ? `, ${due.length} due` : ""} (Alt+N)`}
+        >
+          <Pet kind={pet} color={prefs.petColor} mood={mood} size={62} />
+          {due.length > 0 && <b className="nd-badge">{due.length}</b>}
+          <span className={`nd-bubble${bubble ? " show" : ""}`} aria-hidden>
+            {bubble || `${petName} · notes & reminders · Alt+N`}
+          </span>
+        </button>
+      )}
 
       <dialog ref={dialog} className="nd-drawer" aria-label="Notes and reminders" onClose={() => setOpen(false)} onClick={(e) => e.target === e.currentTarget && setOpen(false)}>
         <div className="nd-inner">
@@ -179,15 +249,28 @@ export function NotesDock({ initial }: { initial: MyNote[] }) {
               </button>
               <button type="button" role="tab" aria-selected={tab === "notes"} onClick={() => setTab("notes")}>
                 <NoteIcon size={16} weight="duotone" aria-hidden />
-                Sticky notes <span className="nd-count">{notes.length}</span>
+                Notes <span className="nd-count">{notes.length}</span>
+              </button>
+              <button type="button" role="tab" aria-selected={tab === "style"} onClick={() => setTab("style")}>
+                <PaletteIcon size={16} weight="duotone" aria-hidden />
+                Style
               </button>
             </div>
             <button type="button" className="icon-btn" aria-label="Close" onClick={() => setOpen(false)}>
               <XIcon size={16} aria-hidden />
             </button>
           </div>
-          {open && (tab === "reminders" ? <Reminders items={reminders} now={now} run={run} remove={remove} /> : <Notes items={notes} run={run} remove={remove} apply={apply} />)}
-          <p className="nd-foot">Only you can see these. Alt+N opens this from any page.</p>
+          {open &&
+            (tab === "reminders" ? (
+              <Reminders items={reminders} now={now} run={run} remove={remove} cheer={cheer} />
+            ) : tab === "notes" ? (
+              <Notes items={notes} run={run} remove={remove} apply={apply} />
+            ) : (
+              <StylePanel />
+            ))}
+          <p className="nd-foot">
+            {pet !== "none" && <PawPrintIcon size={13} weight="fill" aria-hidden />} {pet !== "none" ? `${petName} keeps these just for you.` : "Only you can see these."} Alt+N opens this from any page.
+          </p>
         </div>
       </dialog>
     </>
@@ -201,11 +284,13 @@ function Reminders({
   now,
   run,
   remove,
+  cheer,
 }: {
   items: MyNote[];
   now: Date;
   run: (fn: () => Promise<NotesResult>) => void;
   remove: (n: MyNote) => void;
+  cheer: () => void;
 }) {
   const path = usePathname();
   const [body, setBody] = useState("");
@@ -271,7 +356,7 @@ function Reminders({
           <h3 className="late">Due now · {late.length}</h3>
           <ul>
             {late.map((r) => (
-              <ReminderRow key={r.id} r={r} now={now} run={run} remove={remove} />
+              <ReminderRow key={r.id} r={r} now={now} run={run} remove={remove} cheer={cheer} />
             ))}
           </ul>
         </section>
@@ -281,7 +366,7 @@ function Reminders({
         {later.length ? (
           <ul>
             {later.map((r) => (
-              <ReminderRow key={r.id} r={r} now={now} run={run} remove={remove} />
+              <ReminderRow key={r.id} r={r} now={now} run={run} remove={remove} cheer={cheer} />
             ))}
           </ul>
         ) : (
@@ -296,7 +381,7 @@ function Reminders({
           {showDone && (
             <ul>
               {done.slice(0, 30).map((r) => (
-                <ReminderRow key={r.id} r={r} now={now} run={run} remove={remove} />
+                <ReminderRow key={r.id} r={r} now={now} run={run} remove={remove} cheer={cheer} />
               ))}
             </ul>
           )}
@@ -306,7 +391,7 @@ function Reminders({
   );
 }
 
-function ReminderRow({ r, now, run, remove }: { r: MyNote; now: Date; run: (fn: () => Promise<NotesResult>) => void; remove: (n: MyNote) => void }) {
+function ReminderRow({ r, now, run, remove, cheer }: { r: MyNote; now: Date; run: (fn: () => Promise<NotesResult>) => void; remove: (n: MyNote) => void; cheer: () => void }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(r.body);
   const [when, setWhen] = useState(() => toLocalInput(r.remindAt ? new Date(r.remindAt) : new Date()));
@@ -345,7 +430,10 @@ function ReminderRow({ r, now, run, remove }: { r: MyNote; now: Date; run: (fn: 
         type="button"
         className={`nd-tick${isDone ? " on" : ""}`}
         aria-label={isDone ? `Mark "${r.body}" not done` : `Mark "${r.body}" done`}
-        onClick={() => run(() => setReminderDone(r.id, !isDone))}
+        onClick={() => {
+          if (!isDone) cheer();
+          run(() => setReminderDone(r.id, !isDone));
+        }}
       >
         {isDone && <CheckIcon size={12} weight="bold" aria-hidden />}
       </button>
@@ -379,6 +467,13 @@ function ReminderRow({ r, now, run, remove }: { r: MyNote; now: Date; run: (fn: 
 
 /* ------------------------------------------------------------------ sticky notes */
 
+/** A small, steady tilt per note (from its id), so the board looks hand-stuck rather than gridded. */
+function tiltOf(id: string) {
+  let h = 0;
+  for (const c of id) h = (h * 31 + c.charCodeAt(0)) | 0;
+  return ((Math.abs(h) % 7) - 3) * 0.7;
+}
+
 function Notes({
   items,
   run,
@@ -390,31 +485,33 @@ function Notes({
   remove: (n: MyNote) => void;
   apply: (r: NotesResult) => NotesResult;
 }) {
+  const { prefs } = usePrefs();
   const [focusId, setFocusId] = useState<string | null>(null);
   const [, start] = useTransition();
-  const add = (color: MyNote["color"] = "yellow") =>
+  const add = () =>
     start(async () => {
       const before = new Set(items.map((n) => n.id));
-      const r = apply(await saveNote({ body: "", color }));
+      const r = apply(await saveNote({ body: "", color: formatNoteStyle({ paper: prefs.notePaper, font: prefs.noteFont, sticker: "none" }) }));
       const fresh = r.notes.find((n) => n.kind === "note" && !before.has(n.id));
       if (fresh) setFocusId(fresh.id);
     });
+  const dark = DARK_BOARDS.includes(prefs.board);
 
   return (
-    <div className="nd-body">
+    <div className={`nd-body nd-board b-${prefs.board}${dark ? " on-dark" : ""}`}>
       <div className="nd-notes-bar">
-        <button type="button" className="btn primary sm" onClick={() => add()}>
+        <button type="button" className="btn primary sm" onClick={add}>
           <PlusIcon size={14} weight="bold" aria-hidden />
           New note
         </button>
-        <span className="mute small">Saves as you type.</span>
+        <span className="nd-board-hint">Saves as you type. Tap the palette on a note to dress it up.</span>
       </div>
       {items.length === 0 ? (
-        <p className="nd-empty">No notes yet. Jot down anything you want to keep in front of you: phone numbers, prices, things to mention on the next call.</p>
+        <p className="nd-empty">No notes yet. Pin up anything you want in front of you: phone numbers, prices, what to say on the next call.</p>
       ) : (
         <div className="nd-grid">
           {items.map((n) => (
-            <StickyNote key={n.id} note={n} autoFocus={n.id === focusId} run={run} remove={remove} />
+            <StickyNote key={n.id} note={n} autoFocus={n.id === focusId} tilt={prefs.tilt ? tiltOf(n.id) : 0} run={run} remove={remove} />
           ))}
         </div>
       )}
@@ -422,14 +519,29 @@ function Notes({
   );
 }
 
-function StickyNote({ note, autoFocus, run, remove }: { note: MyNote; autoFocus: boolean; run: (fn: () => Promise<NotesResult>) => void; remove: (n: MyNote) => void }) {
+function StickyNote({
+  note,
+  autoFocus,
+  tilt,
+  run,
+  remove,
+}: {
+  note: MyNote;
+  autoFocus: boolean;
+  tilt: number;
+  run: (fn: () => Promise<NotesResult>) => void;
+  remove: (n: MyNote) => void;
+}) {
   const [text, setText] = useState(note.body);
   const [saved, setSaved] = useState(true);
+  const [dressing, setDressing] = useState(false);
   const timer = useRef<number | null>(null);
   const latest = useRef({ text, color: note.color, pinned: note.pinned });
+  const style = parseNoteStyle(note.color);
+  const box = useRef<HTMLDivElement>(null);
 
   const persist = useCallback(
-    (patch: Partial<{ text: string; color: MyNote["color"]; pinned: boolean }> = {}) => {
+    (patch: Partial<{ text: string; color: string; pinned: boolean }> = {}) => {
       latest.current = { ...latest.current, ...patch };
       const v = latest.current;
       run(() => saveNote({ id: note.id, body: v.text, color: v.color, pinned: v.pinned }));
@@ -437,6 +549,7 @@ function StickyNote({ note, autoFocus, run, remove }: { note: MyNote; autoFocus:
     },
     [note.id, run],
   );
+  const restyle = (patch: Partial<typeof style>) => persist({ color: formatNoteStyle({ ...style, ...patch }) });
 
   // Save shortly after typing stops, and on the way out.
   const onType = (v: string) => {
@@ -452,9 +565,23 @@ function StickyNote({ note, autoFocus, run, remove }: { note: MyNote; autoFocus:
     },
     [],
   );
+  // Close the dress-up tray when clicking elsewhere.
+  useEffect(() => {
+    if (!dressing) return;
+    const off = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setDressing(false);
+    };
+    document.addEventListener("pointerdown", off);
+    return () => document.removeEventListener("pointerdown", off);
+  }, [dressing]);
 
   return (
-    <div className={`nd-note c-${note.color}${note.pinned ? " pinned" : ""}`}>
+    <div ref={box} className={`nd-note p-${style.paper} f-${style.font}${note.pinned ? " pinned" : ""}${dressing ? " dressing" : ""}`} style={{ "--tilt": `${tilt}deg` } as React.CSSProperties}>
+      {style.sticker !== "none" && (
+        <span className="nd-sticker" aria-hidden>
+          {STICKERS[style.sticker]}
+        </span>
+      )}
       <textarea
         value={text}
         onChange={(e) => onType(e.target.value)}
@@ -471,11 +598,9 @@ function StickyNote({ note, autoFocus, run, remove }: { note: MyNote; autoFocus:
         rows={5}
       />
       <div className="nd-note-bar">
-        <div className="nd-swatches" role="group" aria-label="Note colour">
-          {COLORS.map((c) => (
-            <button key={c} type="button" className={`sw c-${c}`} aria-label={COLOR_NAME[c]} aria-pressed={note.color === c} onClick={() => persist({ color: c })} />
-          ))}
-        </div>
+        <button type="button" className={`icon-btn${dressing ? " on" : ""}`} aria-expanded={dressing} aria-label="Change paper, writing and sticker" title="Dress it up" onClick={() => setDressing((d) => !d)}>
+          <PaletteIcon size={15} weight="duotone" aria-hidden />
+        </button>
         <span className="nd-saved" aria-live="polite">
           {saved ? "" : "Saving…"}
         </span>
@@ -486,6 +611,118 @@ function StickyNote({ note, autoFocus, run, remove }: { note: MyNote; autoFocus:
           <TrashIcon size={14} aria-hidden />
         </button>
       </div>
+      {dressing && (
+        <div className="nd-dress" role="group" aria-label="Dress up this note">
+          <span className="nd-dress-l">Paper</span>
+          <div className="nd-papers">
+            {(Object.keys(PAPERS) as Paper[]).map((p) => (
+              <button key={p} type="button" className={`nd-paper p-${p}`} aria-pressed={style.paper === p} title={PAPERS[p]} aria-label={PAPERS[p]} onClick={() => restyle({ paper: p })} />
+            ))}
+          </div>
+          <span className="nd-dress-l">Writing</span>
+          <div className="nd-fonts">
+            {(Object.keys(FONTS) as NoteFont[]).map((f) => (
+              <button key={f} type="button" className={`f-${f}`} aria-pressed={style.font === f} onClick={() => restyle({ font: f })}>
+                {FONTS[f]}
+              </button>
+            ))}
+          </div>
+          <span className="nd-dress-l">Sticker</span>
+          <div className="nd-stickers">
+            {(Object.keys(STICKERS) as Sticker[]).map((k) => (
+              <button key={k} type="button" aria-pressed={style.sticker === k} aria-label={k === "none" ? "No sticker" : k} onClick={() => restyle({ sticker: k })}>
+                {k === "none" ? <XIcon size={12} aria-hidden /> : STICKERS[k]}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ style: pet, board, new notes */
+
+function StylePanel() {
+  const { prefs, update } = usePrefs();
+  const pets = Object.keys(PETS).filter((p) => p !== "none") as Exclude<PetKind, "none">[];
+  return (
+    <div className="nd-body nd-style">
+      <section className="nd-sec">
+        <h3>Your pet</h3>
+        <p className="nd-sub">It sits in the corner, opens this drawer, hops when a reminder is due, naps at night and cheers when you tick things off.</p>
+        <div className="nd-pets" role="radiogroup" aria-label="Pet">
+          {pets.map((p) => (
+            <button key={p} type="button" role="radio" aria-checked={prefs.pet === p} className="nd-pet-card" onClick={() => update({ pet: p, petColor: prefs.pet === p ? prefs.petColor : "" })}>
+              <Pet kind={p} color={prefs.pet === p ? prefs.petColor : ""} mood={prefs.pet === p ? "happy" : "idle"} size={52} />
+              <b>{PETS[p].name}</b>
+              <small>{PETS[p].kind}</small>
+            </button>
+          ))}
+          <button type="button" role="radio" aria-checked={prefs.pet === "none"} className="nd-pet-card none" onClick={() => update({ pet: "none" })}>
+            <span className="nd-nopet" aria-hidden>
+              <NoteIcon size={26} weight="duotone" />
+            </span>
+            <b>No pet</b>
+            <small>Just a button</small>
+          </button>
+        </div>
+        {prefs.pet !== "none" && (
+          <div className="nd-pet-opts">
+            <label className="field">
+              <span>Name</span>
+              <input className="input" value={prefs.petName} maxLength={24} placeholder={PETS[prefs.pet].name} onChange={(e) => update({ petName: e.target.value })} />
+            </label>
+            <div className="field">
+              <span>Colour</span>
+              <div className="nd-furs" role="radiogroup" aria-label="Pet colour">
+                {(Object.keys(PET_COLORS) as PetColor[]).map((c) => {
+                  const on = (prefs.petColor || PETS[prefs.pet].color) === c;
+                  return <button key={c} type="button" role="radio" aria-checked={on} aria-label={c} title={c} className="nd-fur" style={{ background: PET_COLORS[c] }} onClick={() => update({ petColor: c })} />;
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="nd-sec">
+        <h3>Notes board</h3>
+        <div className="nd-boards" role="radiogroup" aria-label="Notes board background">
+          {(Object.keys(BOARDS) as Board[]).map((b) => (
+            <button key={b} type="button" role="radio" aria-checked={prefs.board === b} className="nd-board-card" onClick={() => update({ board: b })}>
+              <span className={`nd-board-thumb b-${b}`} aria-hidden>
+                <i className="p-yellow" />
+                <i className="p-blue" />
+              </span>
+              {BOARDS[b]}
+            </button>
+          ))}
+        </div>
+        <label className="check">
+          <input type="checkbox" checked={prefs.tilt} onChange={(e) => update({ tilt: e.target.checked })} />
+          Stick notes on a little crooked, like real ones
+        </label>
+      </section>
+
+      <section className="nd-sec">
+        <h3>New notes start as</h3>
+        <div className="nd-papers big" role="radiogroup" aria-label="Paper for new notes">
+          {(Object.keys(PAPERS) as Paper[]).map((p) => (
+            <button key={p} type="button" role="radio" aria-checked={prefs.notePaper === p} className={`nd-paper p-${p}`} title={PAPERS[p]} aria-label={PAPERS[p]} onClick={() => update({ notePaper: p })} />
+          ))}
+        </div>
+        <div className="nd-fonts" role="radiogroup" aria-label="Writing for new notes">
+          {(Object.keys(FONTS) as NoteFont[]).map((f) => (
+            <button key={f} type="button" role="radio" className={`f-${f}`} aria-checked={prefs.noteFont === f} onClick={() => update({ noteFont: f })}>
+              {FONTS[f]}
+            </button>
+          ))}
+        </div>
+        <div className={`nd-note nd-sample p-${prefs.notePaper} f-${prefs.noteFont}`} aria-hidden>
+          <p>Call Imran back about the revised scope. Bring the NDA!</p>
+        </div>
+      </section>
     </div>
   );
 }
