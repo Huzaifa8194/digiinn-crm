@@ -4,7 +4,7 @@ Internal CRM for Digiinn360: every client is one thread from website lead → de
 
 - Concept: [CONCEPT.md](CONCEPT.md) · Product facts: [PRODUCT.md](PRODUCT.md)
 - Features agreed by the three-voice debate: [docs/FEATURES.md](docs/FEATURES.md)
-- How screens are built: [docs/BUILD-CONVENTIONS.md](docs/BUILD-CONVENTIONS.md) · Security: [SECURITY.md](SECURITY.md) · Website lead intake: [docs/INTAKE.md](docs/INTAKE.md)
+- How screens are built: [docs/BUILD-CONVENTIONS.md](docs/BUILD-CONVENTIONS.md) and the newcomer rules in [docs/NEWCOMER-UX.md](docs/NEWCOMER-UX.md) · Security: [SECURITY.md](SECURITY.md) · Website lead intake: [docs/INTAKE.md](docs/INTAKE.md)
 
 ## Run it on the office network
 

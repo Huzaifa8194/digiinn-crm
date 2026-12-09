@@ -6,16 +6,26 @@ import type { DealType, Line } from "@/lib/stages";
 
 export const LEAD_STATUSES = ["new", "contacted", "qualified", "converted", "closed", "spam"] as const;
 export type LeadStatus = (typeof LEAD_STATUSES)[number];
+/** Plain words for each status, as a newcomer would say it. DB values stay the same. */
 export const STATUS_LABEL: Record<LeadStatus, string> = {
   new: "New",
-  contacted: "Contacted",
-  qualified: "Qualified",
-  converted: "Converted",
-  closed: "Closed",
+  contacted: "Replied",
+  qualified: "Good fit",
+  converted: "Turned into a deal",
+  closed: "Not a fit",
   spam: "Spam",
 };
+/** One line per status: what it means and what to do. */
+export const STATUS_HINT: Record<LeadStatus, string> = {
+  new: "Nobody has replied yet. The reply clock is running.",
+  contacted: "We've replied. Keep the conversation going until it's clear whether there's work.",
+  qualified: "There's a real need, budget or deadline. Turn it into a deal when you can price it.",
+  converted: "This enquiry became a deal. Work continues on the deal page.",
+  closed: "Not something we do, or no budget. Kept so we can learn from it. Can be reopened.",
+  spam: "Junk or a bot. It doesn't count against the reply clock. Can be reopened.",
+};
 export type LeadKind = "inquiry" | "demo" | "partner";
-export const KIND_LABEL: Record<LeadKind, string> = { inquiry: "Project inquiry", demo: "Demo request", partner: "Partner application" };
+export const KIND_LABEL: Record<LeadKind, string> = { inquiry: "Project enquiry", demo: "Demo request", partner: "Wants to partner" };
 export const PARTNER_TYPE_LABEL: Record<string, string> = {
   reseller: "Reseller / distributor",
   msp: "MSP / MSSP",
@@ -163,11 +173,11 @@ export const TOUCH_LABEL: Record<string, string> = {
   email: "Email",
   call: "Call",
   meeting: "Meeting",
-  proposal: "Proposal",
-  po: "PO / acceptance",
+  proposal: "Proposal sent",
+  po: "Signed order (PO)",
   no_reply: "No reply",
   note: "Note",
-  stage: "Stage",
+  stage: "Step change",
 };
 
 /** Active people who can own a lead or a deal (sales and admins). */

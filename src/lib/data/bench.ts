@@ -49,7 +49,7 @@ export const half = (n: number) => Math.round(n * 2) / 2;
 export const d1 = (n: number) => half(n).toFixed(1);
 
 /* ----------------------------------------------------------------------------
-   Load per consultant per week (used by the Bench and by the clash warning)
+   Load per consultant per week (used by the Team schedule and by the clash warning)
    ---------------------------------------------------------------------------- */
 
 export type WeekLoad = { week: number; mon: string; booked: number; capacity: number };
@@ -77,7 +77,7 @@ export async function weeklyLoad(userId: string, from: string, to: string): Prom
 }
 
 /* ----------------------------------------------------------------------------
-   The Bench
+   The Team schedule (the bench)
    ---------------------------------------------------------------------------- */
 
 export type BenchWeek = { mon: string; label: string; week: number };
@@ -107,7 +107,18 @@ export type BenchRow = {
 export type Bench = {
   weeks: BenchWeek[];
   rows: BenchRow[];
-  summary: { capacity: number; bookedThis: number; bookedNext: number; overbooked: number; idleThis: number };
+  summary: {
+    capacity: number;
+    bookedThis: number;
+    bookedNext: number;
+    /** Person-weeks over capacity across the 8 weeks. */
+    overbooked: number;
+    /** People with at least one overbooked week. */
+    overPeople: number;
+    idleThis: number;
+    /** First names of people with nothing booked next week. */
+    freeNext: string[];
+  };
 };
 
 const WEEKS = 8;
@@ -210,6 +221,8 @@ export async function getBench(viewer: { id: string; role: string }): Promise<Be
   const bookedNext = benchRows.reduce((s, r) => s + r.cells[1].booked, 0);
   const overbooked = benchRows.reduce((s, r) => s + r.cells.filter((c) => c.booked > r.capacity + 1e-9).length, 0);
   const idleThis = benchRows.filter((r) => r.cells[0].booked === 0).length;
+  const overPeople = benchRows.filter((r) => r.cells.some((c) => c.booked > r.capacity + 1e-9)).length;
+  const freeNext = benchRows.filter((r) => r.cells[1].booked === 0).map((r) => r.name.split(" ")[0]);
 
-  return { weeks, rows: benchRows, summary: { capacity, bookedThis, bookedNext, overbooked, idleThis } };
+  return { weeks, rows: benchRows, summary: { capacity, bookedThis, bookedNext, overbooked, overPeople, idleThis, freeNext } };
 }

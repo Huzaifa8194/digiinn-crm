@@ -18,13 +18,20 @@ import {
   TRIGGER_KINDS,
   addDaysIso,
   addWorkingDays,
+  CALLS,
   engTypeForLine,
   packetChecks,
+  stepNext,
   todayIso,
   type Packet,
 } from "@/app/(app)/deals/rules";
 
-export type ActionState = { error?: string; ok?: string; href?: string; hrefLabel?: string } | undefined;
+/**
+ * Every action answers in plain words: `ok` says what happened, `next` says what happens now
+ * (both shown in a toast); `error` says what's wrong and how to fix it.
+ */
+export type ActionState = { error?: string; ok?: string; next?: string; href?: string; hrefLabel?: string } | undefined;
+
 
 /* ---------- input helpers ---------- */
 
@@ -36,7 +43,7 @@ const uuid = z.uuid();
 const isoDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
-  .refine((s) => !Number.isNaN(Date.parse(s + "T00:00:00Z")), "Not a real date");
+  .refine((s) => !Number.isNaN(Date.parse(s + "T00:00:00Z")), "that isn't a real date");
 const optDate = z.union([z.literal(""), isoDate]).transform((v) => v || null);
 const optText = (n: number) =>
   z
@@ -50,7 +57,9 @@ const fx = z.coerce.number().finite().gt(0).max(100_000);
 const firstIssue = (e: z.ZodError, labels: Record<string, string> = {}) => {
   const i = e.issues[0];
   const field = labels[String(i?.path[0] ?? "")] ?? String(i?.path[0] ?? "a field");
-  return `Check ${field}: ${i?.message ?? "invalid value"}.`;
+  // Our own messages are written in plain words; zod's built-in ones aren't, so swap them for a plain line.
+  const msg = i && (i.code === "custom" || /^[a-z]/.test(i.message)) ? i.message.charAt(0).toLowerCase() + i.message.slice(1) : "it's missing or doesn't look right";
+  return `Check ${field}: ${msg}.`;
 };
 
 function isUniqueViolation(err: unknown): boolean {
@@ -94,7 +103,7 @@ const NewDealBase = z.object({
     newAccountName: z.string().trim().max(160),
     newAccountCity: z.string().trim().max(80),
     newAccountCountry: z.string().trim().max(80),
-    title: z.string().trim().min(3, "Give the deal a title of at least 3 characters").max(160),
+    title: z.string().trim().min(3, "give the deal a short name of at least 3 characters").max(160),
     type: z.enum(["service", "tender", "product", "partner"]),
     line: z.enum(["offensive", "grc", "soc", "infra", "appdata", "product"]),
     product: z.union([z.literal(""), z.enum(PRODUCTS)]),
@@ -115,31 +124,31 @@ const NewDealBase = z.object({
     tenderPrebid: optDate,
     tenderSubmission: optDate,
     tenderBondReturn: optDate,
-    nextStep: z.string().trim().min(3, "Every deal needs a next step").max(200),
+    nextStep: z.string().trim().min(3, "every deal needs a next step of at least 3 characters").max(200),
     nextStepDue: isoDate,
   });
 const NewDeal = NewDealBase.superRefine((v, ctx) => {
     if (v.accountMode === "existing" && !uuid.safeParse(v.accountId).success)
-      ctx.addIssue({ code: "custom", path: ["accountId"], message: "Pick an account, or choose New account" });
+      ctx.addIssue({ code: "custom", path: ["accountId"], message: "pick a client from the list, or choose New client" });
     if (v.accountMode === "new" && v.newAccountName.length < 2)
-      ctx.addIssue({ code: "custom", path: ["newAccountName"], message: "Name the new account" });
-    if (v.type === "product" && v.line !== "product") ctx.addIssue({ code: "custom", path: ["line"], message: "Product deals use the Products line" });
-    if (v.line === "product" && !v.product) ctx.addIssue({ code: "custom", path: ["product"], message: "Pick which product" });
-    if (v.type === "partner" && !v.partnerAccountId) ctx.addIssue({ code: "custom", path: ["partnerAccountId"], message: "Pick the registering partner" });
+      ctx.addIssue({ code: "custom", path: ["newAccountName"], message: "write the new client's company name" });
+    if (v.type === "product" && v.line !== "product") ctx.addIssue({ code: "custom", path: ["line"], message: "product deals use the Products service" });
+    if (v.line === "product" && !v.product) ctx.addIssue({ code: "custom", path: ["product"], message: "pick which product" });
+    if (v.type === "partner" && !v.partnerAccountId) ctx.addIssue({ code: "custom", path: ["partnerAccountId"], message: "pick the partner who registered it" });
   });
 
 const NEW_LABELS: Record<string, string> = {
-  accountId: "the account",
-  newAccountName: "the account name",
-  title: "the deal title",
-  line: "the service line",
+  accountId: "the client",
+  newAccountName: "the client's name",
+  title: "the deal name",
+  line: "the service",
   product: "the product",
-  value: "the value",
-  fxRate: "the FX rate",
+  value: "the price (a number, 0 if not known yet)",
+  fxRate: "the exchange rate",
   partnerAccountId: "the partner",
   nextStep: "the next step",
-  nextStepDue: "the next step's due date",
-  expectedClose: "the expected close",
+  nextStepDue: "the next step's date",
+  expectedClose: "the expected signing date",
 };
 
 export async function createDeal(_: ActionState, form: FormData): Promise<ActionState> {
@@ -156,10 +165,10 @@ export async function createDeal(_: ActionState, form: FormData): Promise<Action
     .from(schema.users)
     .where(and(eq(schema.users.id, v.ownerId), eq(schema.users.active, true), inArray(schema.users.role, ["sales", "admin"])))
     .limit(1);
-  if (!owner) return { error: "Pick an owner from sales or admin." };
+  if (!owner) return { error: "Pick who owns this deal: someone in sales, or an admin." };
   if (v.accountMode === "existing") {
     const [a] = await db.select({ id: schema.accounts.id }).from(schema.accounts).where(eq(schema.accounts.id, v.accountId)).limit(1);
-    if (!a) return { error: "That account no longer exists. Pick another or create a new one." };
+    if (!a) return { error: "That client is no longer in the CRM. Pick another, or choose New client." };
   }
   if (v.partnerAccountId) {
     const [p] = await db
@@ -167,7 +176,7 @@ export async function createDeal(_: ActionState, form: FormData): Promise<Action
       .from(schema.accounts)
       .where(and(eq(schema.accounts.id, v.partnerAccountId), eq(schema.accounts.kind, "partner")))
       .limit(1);
-    if (!p) return { error: "That partner isn't in the partner register." };
+    if (!p) return { error: "That partner isn't in our partner list. Pick another, or ask an admin to add them." };
   }
 
   const stage = PIPELINES[v.type][0].stage;
@@ -239,7 +248,8 @@ export async function createDeal(_: ActionState, form: FormData): Promise<Action
     ...meta,
   });
   refresh();
-  redirect(`/deals/${id}`);
+  // A redirect can't carry a toast: the deal page shows it from this fixed key.
+  redirect(`/deals/${id}?flash=deal-created`);
 }
 
 /* ---------- Stage ---------- */
@@ -250,18 +260,20 @@ export async function changeStage(_: ActionState, form: FormData): Promise<Actio
   const parsed = z
     .object({ dealId: uuid, stage: z.string().max(60), lostReason: z.string().trim().max(300) })
     .safeParse({ dealId: get(form, "dealId"), stage: get(form, "stage"), lostReason: get(form, "lostReason") });
-  if (!parsed.success) return { error: "Pick a stage." };
+  if (!parsed.success) return { error: "Pick a step from the list." };
   const { dealId, stage, lostReason } = parsed.data;
   const deal = await loadDeal(dealId);
-  if (!deal) return { error: "This deal no longer exists." };
-  if (stage !== LOST && !stagesOf(deal.type).includes(stage)) return { error: "That stage isn't part of this pipeline." };
-  if (stage === deal.stage) return { error: `The deal is already at ${stage}.` };
-  if (deal.handover === "accepted") return { error: "Delivery has accepted this win; the engagement carries it from here." };
-  if (stage === LOST && lostReason.length < 5) return { error: "Say why the deal was lost (at least 5 characters) so the Leak report can learn from it." };
+  if (!deal) return { error: "This deal no longer exists. Go back to Deals and refresh." };
+  if (stage !== LOST && !stagesOf(deal.type).includes(stage)) return { error: "That step isn't one of this deal's steps. Pick one from the list." };
+  if (stage === deal.stage) return { error: `The deal is already at ${stage}. Pick a different step.` };
+  if (deal.handover === "accepted") return { error: "Delivery has accepted this win, so its step is locked. The project page carries it from here." };
+  if (stage === LOST && lostReason.length < 5) return { error: "Say why the deal was lost (at least 5 characters), so the team can learn from it." };
 
   const now = new Date();
   const toWon = stage === "Won";
   const fromWon = deal.stage === "Won";
+  const order = stagesOf(deal.type);
+  const backwards = stage !== LOST && deal.stage !== LOST && order.indexOf(stage) < order.indexOf(deal.stage);
   const db = await getDb();
   await db.transaction(async (tx) => {
     await tx
@@ -310,7 +322,16 @@ export async function changeStage(_: ActionState, form: FormData): Promise<Actio
     ...(await requestMeta()),
   });
   refresh(dealId, true);
-  return { ok: toWon ? "Won. Fill in the handover packet below and submit it; Delivery has 3 working days to accept." : `Moved to ${stage}.` };
+  if (toWon) return { ok: "Deal won!", next: "Now fill in the handover form so Delivery can start. It's open below." };
+  if (stage === LOST)
+    return { ok: "Marked as lost.", next: "It no longer counts toward the sales goal. If it comes back to life, move it to any step to reopen it." };
+  if (deal.stage === LOST) return { ok: `Reopened at ${stage}.`, next: `Next: ${stepNext(stage)} Set a next step with a date.` };
+  if (backwards)
+    return {
+      ok: `Moved back to ${stage}.`,
+      next: fromWon ? "The handover form is cancelled for now. Update the next step so the team knows what changed." : "Update the next step so the team knows what changed.",
+    };
+  return { ok: `Moved to ${stage}.`, next: `Next: ${stepNext(stage)}` };
 }
 
 /* ---------- Call ---------- */
@@ -319,16 +340,17 @@ export async function changeCall(_: ActionState, form: FormData): Promise<Action
   const user = await requireUser();
   requireCan(user, "dealEdit");
   const parsed = z.object({ dealId: uuid, call: z.enum(["commit", "best", "pipeline"]) }).safeParse({ dealId: get(form, "dealId"), call: get(form, "call") });
-  if (!parsed.success) return { error: "Pick Commit, Best case or Pipeline." };
+  if (!parsed.success) return { error: "Pick how sure you are: Sure, Likely or Early." };
   const { dealId, call } = parsed.data;
   const deal = await loadDeal(dealId);
   if (!deal) return { error: "This deal no longer exists." };
-  if (deal.call === call) return undefined;
+  const label = CALLS.find((c) => c.value === call)?.label ?? call;
+  if (deal.call === call) return { ok: `Confidence is already ${label}.` };
   const db = await getDb();
   await db.update(schema.deals).set({ call, updatedAt: new Date() }).where(eq(schema.deals.id, dealId));
   await audit({ actorId: user.id, actorEmail: user.email, action: "deal.call", entityType: "deal", entityId: dealId, fields: ["call"], detail: `${deal.call} → ${call}`, ...(await requestMeta()) });
   refresh(dealId);
-  return { ok: "Call updated." };
+  return { ok: `Confidence set to ${label}.`, next: "The sales goal forecast now counts this deal as " + label.toLowerCase() + "." };
 }
 
 /* ---------- Next step ---------- */
@@ -339,7 +361,7 @@ export async function updateNextStep(_: ActionState, form: FormData): Promise<Ac
   const parsed = z
     .object({ dealId: uuid, nextStep: z.string().trim().min(3).max(200), nextStepDue: isoDate })
     .safeParse({ dealId: get(form, "dealId"), nextStep: get(form, "nextStep"), nextStepDue: get(form, "nextStepDue") });
-  if (!parsed.success) return { error: "Write the next step (3–200 characters) and give it a due date." };
+  if (!parsed.success) return { error: "Write the next step (3 to 200 characters) and pick a date for it." };
   const { dealId, nextStep, nextStepDue } = parsed.data;
   const deal = await loadDeal(dealId);
   if (!deal) return { error: "This deal no longer exists." };
@@ -347,7 +369,7 @@ export async function updateNextStep(_: ActionState, form: FormData): Promise<Ac
   await db.update(schema.deals).set({ nextStep, nextStepDue, updatedAt: new Date() }).where(eq(schema.deals.id, dealId));
   await audit({ actorId: user.id, actorEmail: user.email, action: "deal.next_step", entityType: "deal", entityId: dealId, fields: ["nextStep", "nextStepDue"], ...(await requestMeta()) });
   refresh(dealId);
-  return { ok: "Next step saved." };
+  return { ok: "Next step saved.", next: "It shows on the owner's to-do list, and turns red here if the date passes." };
 }
 
 /* ---------- Touch ---------- */
@@ -363,7 +385,7 @@ export async function logTouch(_: ActionState, form: FormData): Promise<ActionSt
       note: z.string().trim().max(500),
     })
     .safeParse({ dealId: get(form, "dealId"), kind: get(form, "kind"), ball: get(form, "ball"), note: get(form, "note") });
-  if (!parsed.success) return { error: "Pick what happened and how it went; notes are up to 500 characters." };
+  if (!parsed.success) return { error: "Pick what happened and how it went. Notes can be up to 500 characters." };
   const { dealId, kind, ball, note } = parsed.data;
   const deal = await loadDeal(dealId);
   if (!deal) return { error: "This deal no longer exists." };
@@ -379,7 +401,7 @@ export async function logTouch(_: ActionState, form: FormData): Promise<ActionSt
   await db.update(schema.deals).set({ updatedAt: new Date() }).where(eq(schema.deals.id, dealId));
   await audit({ actorId: user.id, actorEmail: user.email, action: "deal.touch", entityType: "deal", entityId: dealId, fields: ["kind", "ball", "note"], ...(await requestMeta()) });
   refresh(dealId);
-  return { ok: "Touch logged. It's the newest ball in THIS OVER." };
+  return { ok: "Contact logged.", next: "It's now the newest ball under Recent contact. If the plan changed, update the next step too." };
 }
 
 /* ---------- Proposals ---------- */
@@ -402,12 +424,12 @@ export async function createProposal(_: ActionState, form: FormData): Promise<Ac
       discountPct: get(form, "discountPct") || "0",
       validUntil: get(form, "validUntil"),
     });
-  if (!head.success) return { error: firstIssue(head.error, { fxRate: "the FX rate", discountPct: "the discount", validUntil: "the validity date" }) };
+  if (!head.success) return { error: firstIssue(head.error, { fxRate: "the exchange rate", discountPct: "the discount (0 to 100)", validUntil: "the 'valid until' date" }) };
 
   const items = form.getAll("item").map((x) => (typeof x === "string" ? x.trim() : ""));
   const days = form.getAll("days").map((x) => (typeof x === "string" ? x.trim() : ""));
   const amounts = form.getAll("amount").map((x) => (typeof x === "string" ? x.trim() : ""));
-  if (items.length > 30) return { error: "Keep a proposal to 30 lines or fewer." };
+  if (items.length > 30) return { error: "A proposal can have up to 30 lines. Combine some lines and try again." };
   const Line = z.object({
     item: z.string().min(1).max(160),
     days: z.union([z.literal(""), z.coerce.number().min(0).max(999)]),
@@ -417,16 +439,16 @@ export async function createProposal(_: ActionState, form: FormData): Promise<Ac
   for (let i = 0; i < items.length; i++) {
     if (!items[i] && !days[i] && !amounts[i]) continue;
     const l = Line.safeParse({ item: items[i], days: days[i] ?? "", amount: amounts[i] || "x" });
-    if (!l.success) return { error: `Line ${i + 1}: give it a description and an amount (days are optional).` };
+    if (!l.success) return { error: `Line ${i + 1}: write what it is and its price (days are optional).` };
     lines.push({ item: l.data.item, ...(l.data.days === "" ? {} : { days: l.data.days }), amount: l.data.amount });
   }
-  if (!lines.length) return { error: "Add at least one line item with an amount." };
+  if (!lines.length) return { error: "Add at least one line with what it is and its price." };
 
   const { dealId, currency, discountPct, validUntil } = head.data;
   const fxRate = currency === "PKR" ? 1 : head.data.fxRate;
   const deal = await loadDeal(dealId);
   if (!deal) return { error: "This deal no longer exists." };
-  if (deal.stage === "Won" || deal.stage === LOST) return { error: "Proposals are for open deals. This one is closed." };
+  if (deal.stage === "Won" || deal.stage === LOST) return { error: "This deal is already won or lost, so it can't get a new proposal." };
 
   const subtotal = lines.reduce((s, l) => s + l.amount, 0);
   const total = Math.round(subtotal * (1 - discountPct / 100) * 100) / 100;
@@ -478,19 +500,22 @@ export async function createProposal(_: ActionState, form: FormData): Promise<Ac
   });
   refresh(dealId);
   return status === "draft"
-    ? { ok: `v${version} saved as a draft. A discount above ${DISCOUNT_LIMIT}% needs an admin to approve it before it goes out.` }
-    : { ok: `v${version} recorded as sent. The deal value now follows it, at the FX rate frozen today.` };
+    ? {
+        ok: `Proposal v${version} saved, waiting for approval.`,
+        next: `Discounts above ${DISCOUNT_LIMIT}% need an admin's OK. They'll see an Approve button on this deal; until then the old price stands.`,
+      }
+    : { ok: `Proposal v${version} recorded as sent.`, next: "The deal's value now matches it. Next: agree a follow-up date with the client." };
 }
 
 export async function approveProposal(_: ActionState, form: FormData): Promise<ActionState> {
   const user = await requireUser();
   requireCan(user, "override");
   const parsed = uuid.safeParse(get(form, "proposalId"));
-  if (!parsed.success) return { error: "Unknown proposal." };
+  if (!parsed.success) return { error: "We couldn't tell which proposal to approve. Refresh the page and try again." };
   const db = await getDb();
   const [p] = await db.select().from(schema.proposals).where(eq(schema.proposals.id, parsed.data)).limit(1);
-  if (!p) return { error: "That proposal no longer exists." };
-  if (p.status !== "draft") return { error: "Only drafts wait for approval." };
+  if (!p) return { error: "That proposal no longer exists. Refresh the page." };
+  if (p.status !== "draft") return { error: "This proposal isn't waiting for approval any more. Refresh the page." };
   const deal = await loadDeal(p.dealId);
   if (!deal) return { error: "This deal no longer exists." };
   await db.transaction(async (tx) => {
@@ -513,7 +538,7 @@ export async function approveProposal(_: ActionState, form: FormData): Promise<A
     ...(await requestMeta()),
   });
   refresh(p.dealId);
-  return { ok: `v${p.version} approved and recorded as sent.` };
+  return { ok: `Discount approved: v${p.version} is now the live proposal.`, next: "The deal's value now matches it. Sales can send it to the client." };
 }
 
 /* ---------- Handover packet ---------- */
@@ -560,25 +585,26 @@ export async function saveHandover(_: ActionState, form: FormData): Promise<Acti
   const user = await requireUser();
   requireCan(user, "dealEdit");
   const dealId = uuid.safeParse(get(form, "dealId"));
-  if (!dealId.success) return { error: "Unknown deal." };
+  if (!dealId.success) return { error: "We couldn't tell which deal this is. Refresh the page and try again." };
   const intent = get(form, "intent") === "submit" ? "submit" : "save";
   const raw: Record<string, unknown> = {};
   for (const k of PACKET_FIELDS) raw[k] = k === "readout" || k === "promisesConfirmed" ? form.get(k) === "on" : get(form, k);
   const parsed = PacketInput.safeParse(raw);
   if (!parsed.success)
-    return { error: firstIssue(parsed.error, { contractedStart: "the contracted start", hardDeadline: "the hard deadline", retestsIncluded: "retests included" }) };
+    return { error: firstIssue(parsed.error, { contractedStart: "the agreed start date", hardDeadline: "the must-finish-by date", retestsIncluded: "free re-checks included (0 to 10)" }) };
   const v = parsed.data;
   // Everything the scope sheet needs travels in the packet, but never credentials: Delivery collects those in the vault.
   if (/password|passwd|pwd\s*[:=]/i.test(`${v.access} ${v.restrictions}`))
-    return { error: "Don't put passwords or credentials in the packet. Write “credentials to be shared via vault” instead." };
+    return { error: "Please don't put passwords or logins in this form. Write “logins shared via the vault” instead." };
 
   const deal = await loadDeal(dealId.data);
   if (!deal) return { error: "This deal no longer exists." };
-  if (deal.stage !== "Won") return { error: "The handover packet opens when the deal is Won." };
+  if (deal.stage !== "Won") return { error: "The handover form opens once the deal is Won." };
   const db = await getDb();
   const [existing] = await db.select().from(schema.handovers).where(eq(schema.handovers.dealId, deal.id)).limit(1);
-  if (deal.handover === "accepted") return { error: "Delivery has accepted this packet; it can't change now." };
-  if (deal.handover === "pending" && existing?.submittedAt) return { error: "The packet is with Delivery. Ask them to reject it with a reason if something needs to change." };
+  if (deal.handover === "accepted") return { error: "Delivery has already accepted this form, so it can't change now." };
+  if (deal.handover === "pending" && existing?.submittedAt)
+    return { error: "The form is with Delivery now. If something needs to change, ask them to send it back with a reason." };
 
   const data: Packet = {
     sowRef: v.sowRef || undefined,
@@ -600,7 +626,7 @@ export async function saveHandover(_: ActionState, form: FormData): Promise<Acti
   };
   if (intent === "submit") {
     const missing = packetChecks(data).filter((c) => !c.done);
-    if (missing.length) return { error: `Before Delivery can take it, add: ${missing.map((m) => m.label.toLowerCase()).join(", ")}.` };
+    if (missing.length) return { error: `Before Delivery can take it, fill in: ${missing.map((m) => m.label.toLowerCase()).join(", ")}.` };
   }
 
   const now = new Date();
@@ -628,22 +654,25 @@ export async function saveHandover(_: ActionState, form: FormData): Promise<Acti
     ...(await requestMeta()),
   });
   refresh(deal.id, intent === "submit");
-  return { ok: intent === "submit" ? "Packet submitted. Delivery has been given it to accept or reject." : "Draft saved. Submit it when the six checks are green." };
+  if (intent === "submit")
+    return { ok: "Handover form sent to Delivery.", next: "Delivery has 3 working days to accept it (which opens the project) or send it back with a reason." };
+  const ready = packetChecks(data).filter((c) => c.done).length;
+  return { ok: "Draft saved.", next: `${ready} of 6 must-haves ready. Send it to Delivery when all six are ticked.` };
 }
 
 export async function acceptHandover(_: ActionState, form: FormData): Promise<ActionState> {
   const user = await requireUser();
   requireCan(user, "handoverDecide");
   const dealId = uuid.safeParse(get(form, "dealId"));
-  if (!dealId.success) return { error: "Unknown deal." };
+  if (!dealId.success) return { error: "We couldn't tell which deal this is. Refresh the page and try again." };
   const deal = await loadDeal(dealId.data);
   if (!deal) return { error: "This deal no longer exists." };
-  if (deal.stage !== "Won" || deal.handover !== "pending") return { error: "There's no handover waiting on this deal." };
+  if (deal.stage !== "Won" || deal.handover !== "pending") return { error: "There's no handover waiting on this deal any more. Refresh the page." };
   const db = await getDb();
   const [packet] = await db.select().from(schema.handovers).where(eq(schema.handovers.dealId, deal.id)).limit(1);
-  if (!packet?.submittedAt) return { error: "Sales hasn't submitted the packet yet." };
+  if (!packet?.submittedAt) return { error: "Sales hasn't sent the handover form yet. You can accept it once they do." };
   const data = (packet.data ?? {}) as Packet;
-  if (packetChecks(data).some((c) => !c.done)) return { error: "The packet is incomplete. Reject it with a reason so sales can finish it." };
+  if (packetChecks(data).some((c) => !c.done)) return { error: "The handover form is missing must-haves. Send it back with a reason so sales can finish it." };
 
   const now = new Date();
   const type = engTypeForLine(deal.line);
@@ -696,7 +725,8 @@ export async function acceptHandover(_: ActionState, form: FormData): Promise<Ac
     await audit({ actorId: user.id, actorEmail: user.email, action: "account.update", entityType: "account", entityId: deal.accountId, fields: [...(becameClient ? ["kind"] : []), ...(account?.ownerId ? [] : ["ownerId"])], detail: "From accepted handover", ...meta });
   refresh(deal.id, true);
   revalidatePath("/engagements");
-  redirect(`/engagements/${eng.id}`);
+  // The project page shows the toast from this fixed key (see the flash map in the handover notes).
+  redirect(`/engagements/${eng.id}?flash=handover-accepted`);
 }
 
 export async function rejectHandover(_: ActionState, form: FormData): Promise<ActionState> {
@@ -705,11 +735,11 @@ export async function rejectHandover(_: ActionState, form: FormData): Promise<Ac
   const parsed = z
     .object({ dealId: uuid, reason: z.string().trim().min(10).max(500) })
     .safeParse({ dealId: get(form, "dealId"), reason: get(form, "reason") });
-  if (!parsed.success) return { error: "Say what's missing or wrong (10–500 characters) so sales can fix it." };
+  if (!parsed.success) return { error: "Say what's missing or wrong (10 to 500 characters) so sales can fix it." };
   const { dealId, reason } = parsed.data;
   const deal = await loadDeal(dealId);
   if (!deal) return { error: "This deal no longer exists." };
-  if (deal.stage !== "Won" || deal.handover !== "pending") return { error: "There's no handover waiting on this deal." };
+  if (deal.stage !== "Won" || deal.handover !== "pending") return { error: "There's no handover waiting on this deal any more. Refresh the page." };
   const db = await getDb();
   const now = new Date();
   await db.transaction(async (tx) => {
@@ -723,7 +753,10 @@ export async function rejectHandover(_: ActionState, form: FormData): Promise<Ac
   });
   await audit({ actorId: user.id, actorEmail: user.email, action: "deal.handover.reject", entityType: "deal", entityId: dealId, fields: ["handover", "rejectReason"], ...(await requestMeta()) });
   refresh(dealId, true);
-  return { ok: "Rejected. Sales sees your reason on the deal and in its timeline." };
+  return {
+    ok: "Handover sent back to sales.",
+    next: "Sales sees your reason on this deal. When they fix and resend the form, you get a fresh 3 working days to decide.",
+  };
 }
 
 /* ---------- Renewal radar → deal ---------- */
@@ -732,12 +765,13 @@ export async function openRenewalDeal(_: ActionState, form: FormData): Promise<A
   const user = await requireUser();
   requireCan(user, "dealEdit");
   const key = get(form, "key");
-  if (!/^(lic|con|ren|pen|aud|fnd|rtw):[0-9a-f-]{36}$/i.test(key)) return { error: "Unknown radar item." };
+  if (!/^(lic|con|ren|pen|aud|fnd|rtw):[0-9a-f-]{36}$/i.test(key)) return { error: "We couldn't tell which renewal this is. Refresh the page and try again." };
   // Re-derive the item on the server; the browser only names it. Derived with sales wording so the
   // reason copied into the deal (which sales will read) never carries finding counts or titles.
   const item = (await getRadar({ role: "sales" }, 120)).find((i) => i.key === key);
-  if (!item) return { error: "That item has dropped off the radar. Refresh the page." };
-  if (item.openDeal) return { error: `${item.openDeal.ref} is already open for this.`, href: `/deals/${item.openDeal.id}`, hrefLabel: `Open ${item.openDeal.ref}` };
+  if (!item) return { error: "That renewal is no longer on the list (it may have been dealt with). Refresh the page." };
+  if (item.openDeal)
+    return { error: `A deal is already open for this: ${item.openDeal.ref}.`, href: `/deals/${item.openDeal.id}`, hrefLabel: `Open ${item.openDeal.ref}` };
 
   const db = await getDb();
   const [account] = await db
@@ -745,7 +779,7 @@ export async function openRenewalDeal(_: ActionState, form: FormData): Promise<A
     .from(schema.accounts)
     .where(eq(schema.accounts.id, item.accountId))
     .limit(1);
-  if (!account) return { error: "That account no longer exists." };
+  if (!account) return { error: "That client is no longer in the CRM. Refresh the page." };
 
   // Carry the commercial basis forward from the deal that started this, or the account's latest win.
   let line = item.line;
@@ -807,9 +841,14 @@ export async function openRenewalDeal(_: ActionState, form: FormData): Promise<A
     entityType: "deal",
     entityId: created.id,
     fields: ["title", "type", "line", "trigger", "nextStep"],
-    detail: `${created.ref} opened from the renewal radar (${item.kind})`,
+    detail: `${created.ref} opened from Renewals (${item.kind})`,
     ...(await requestMeta()),
   });
   refresh();
-  return { ok: `${created.ref} opened at ${stage}.`, href: `/deals/${created.id}`, hrefLabel: `Open ${created.ref}` };
+  return {
+    ok: `Renewal deal ${created.ref} opened for ${account.name}.`,
+    next: `It's on the Deals board at the first step (${stage}), with Early confidence. Next: call the client; that's already set as its next step.`,
+    href: `/deals/${created.id}`,
+    hrefLabel: `Open ${created.ref}`,
+  };
 }

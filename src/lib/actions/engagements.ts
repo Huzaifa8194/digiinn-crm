@@ -9,11 +9,15 @@ import { requireUser, requestMeta } from "@/lib/auth/session";
 import { can, requireCan } from "@/lib/auth/rbac";
 import { audit } from "@/lib/audit";
 import { LIFECYCLES, type EngType } from "@/lib/stages";
-import { APPROACHES, ASSET_TYPES, canWorkOn, gateMissing, isOffensive } from "@/lib/data/engagements";
+import { APPROACHES, ASSET_TYPES, canWorkOn, gateMissing, goChecks, isOffensive, qaChecks, stepInfo } from "@/lib/data/engagements";
 import { dayNum, isoWeek, mondayOf, todayIso, weeklyLoad, d1 } from "@/lib/data/bench";
 
+/**
+ * Every result speaks plain words: `ok` says what just happened, `next` says what happens next,
+ * `error` says what's wrong and how to fix it. `warn` is a heads-up that didn't stop the save.
+ */
 export type EngFormState =
-  | { error?: string; ok?: string; warn?: string; missing?: string[]; blocked?: boolean; at?: number }
+  | { error?: string; ok?: string; next?: string; warn?: string; missing?: string[]; blocked?: boolean; at?: number }
   | undefined;
 
 /* ----------------------------------------------------------------------------
@@ -21,7 +25,7 @@ export type EngFormState =
    ---------------------------------------------------------------------------- */
 
 const uuid = z.uuid();
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a full date").refine((s) => !Number.isNaN(Date.parse(s)), "Not a real date");
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a full date from the calendar.").refine((s) => !Number.isNaN(Date.parse(s)), "That isn't a real date.");
 const optDate = z.union([z.literal(""), isoDate]).transform((v) => (v === "" ? null : v));
 const str = (form: FormData, k: string) => String(form.get(k) ?? "").trim();
 const path = (id: string) => `/engagements/${id}`;
@@ -40,20 +44,21 @@ async function guard(rawId: unknown, opts: { leadOnly?: boolean; cap?: "engageme
   const user = await requireUser();
   requireCan(user, opts.cap ?? "engagementDetail");
   const id = uuid.safeParse(rawId);
-  if (!id.success) return { error: "That engagement doesn't exist." };
+  if (!id.success) return { error: "That project doesn't exist. Go back to Projects and open it again." };
   const access = await canWorkOn(user, id.data);
   if (!access.ok) {
     await audit({ actorId: user.id, actorEmail: user.email, action: "engagement.denied", entityType: "engagement", entityId: id.data, ...(await requestMeta()) });
-    return { error: "You're not on this engagement's team." };
+    return { error: "You're not on this project's team, so you can't change it. Ask the project lead to add you." };
   }
-  if (opts.leadOnly && !access.isLead) return { error: "Only the engagement lead or an admin can change the team." };
+  if (opts.leadOnly && !access.isLead) return { error: "Only the project lead or an admin can change who's on the team." };
   const db = await getDb();
   const [eng] = await db.select().from(schema.engagements).where(eq(schema.engagements.id, id.data)).limit(1);
-  if (!eng) return { error: "That engagement doesn't exist." };
+  if (!eng) return { error: "That project doesn't exist. Go back to Projects and open it again." };
   return { user, eng, isLead: access.isLead };
 }
 
-const firstIssue = (e: z.ZodError) => e.issues[0]?.message ?? "Check the form and try again.";
+const firstIssue = (e: z.ZodError) => e.issues[0]?.message ?? "Something in the form isn't right. Check it and try again.";
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 async function log(g: Guarded, action: string, fields: string[], detail = "") {
   await audit({
@@ -84,8 +89,10 @@ export async function changeStateAction(_: EngFormState, form: FormData): Promis
   const { user, eng } = g;
   const to = str(form, "to");
   const life = LIFECYCLES[eng.type as EngType].map((s) => s.state);
-  if (!life.includes(to)) return { error: "Pick a state from this engagement's lifecycle." };
-  if (to === eng.state) return { error: `It's already ${to}.` };
+  const type = eng.type as EngType;
+  const toLabel = stepInfo(type, to).label;
+  if (!life.includes(to)) return { error: "Pick a step from this project's journey." };
+  if (to === eng.state) return { error: `The project is already at "${toLabel}".` };
 
   const db = await getDb();
   const [deal] = eng.dealId
@@ -103,9 +110,14 @@ export async function changeStateAction(_: EngFormState, form: FormData): Promis
   const wantsOverride = form.get("override") === "1";
   let overrideReason: string | null = null;
   if (missing.length) {
-    if (!wantsOverride) return { error: `Can't move to ${to} yet.`, missing, blocked: true };
-    if (!can(user.role, "override")) return { error: "Only an admin can override a gate.", missing, blocked: true };
-    const reason = z.string().trim().min(10, "Write a reason of at least 10 characters.").max(500, "Keep the reason under 500 characters.").safeParse(form.get("reason") ?? "");
+    if (!wantsOverride) return { error: `Not yet: finish ${plural(missing.length, "thing")} first.`, missing, blocked: true };
+    if (!can(user.role, "override")) return { error: "Only an admin can skip a safety lock.", missing, blocked: true };
+    const reason = z
+      .string()
+      .trim()
+      .min(10, "Write a reason of at least 10 characters, so others understand why the lock was skipped.")
+      .max(500, "Keep the reason under 500 characters.")
+      .safeParse(form.get("reason") ?? "");
     if (!reason.success) return { error: firstIssue(reason.error), missing, blocked: true };
     if (!user.stepUpFresh) {
       redirect(`/step-up?next=${encodeURIComponent(path(eng.id))}&why=${encodeURIComponent("Overriding a gate")}`);
@@ -135,7 +147,15 @@ export async function changeStateAction(_: EngFormState, form: FormData): Promis
   }
   await log(g, "engagement.state", ["state", ...(to === "Delivered" && !eng.deliveredAt ? ["deliveredAt"] : [])], `${eng.ref}: ${eng.state} → ${to}`);
   done(eng.id, ["/bench", "/wire"]);
-  return { ok: overrideReason ? `Moved to ${to}. Override recorded with your reason.` : `Moved to ${to}.`, at: Date.now() };
+  const next =
+    to === "Testing live"
+      ? "Everyone on this project now sees a red LIVE bar with the emergency contact. When testing ends, move it to Writing the report."
+      : `What happens next: ${stepInfo(type, to).next}`;
+  return {
+    ok: overrideReason ? `Moved to "${toLabel}". Your reason is saved permanently in the activity record.` : `Moved to "${toLabel}".`,
+    next,
+    at: Date.now(),
+  };
 }
 
 /* ----------------------------------------------------------------------------
@@ -146,19 +166,19 @@ export async function changeStateAction(_: EngFormState, form: FormData): Promis
 const vaultRef = z
   .string()
   .trim()
-  .max(80, "Keep the vault reference under 80 characters. Record where the credentials live, not the credentials.")
-  .refine((v) => !/pass(word|wd|phrase)?\s*[:=]|password|passwd|pwd/i.test(v), "That looks like a password. Record the vault name only (e.g. Bitwarden › MCB-INT).")
-  .refine((v) => !/\S:\S/.test(v), "That looks like a username:password pair. Record the vault name only.")
-  .refine((v) => !/(BEGIN [A-Z ]*PRIVATE KEY|ssh-rsa|AKIA[0-9A-Z]{12,})/.test(v), "That looks like a key. Record the vault name only.");
+  .max(80, "Keep it under 80 characters. Write where the logins are kept, not the logins.")
+  .refine((v) => !/pass(word|wd|phrase)?\s*[:=]|password|passwd|pwd/i.test(v), "That looks like a password. Write only where the logins are kept (e.g. Bitwarden › MCB-INT).")
+  .refine((v) => !/\S:\S/.test(v), "That looks like a username and password. Write only where the logins are kept.")
+  .refine((v) => !/(BEGIN [A-Z ]*PRIVATE KEY|ssh-rsa|AKIA[0-9A-Z]{12,})/.test(v), "That looks like a secret key. Write only where it is kept.");
 
 const goSchema = z.object({
-  authSigner: z.string().trim().max(120, "Keep the signer's name under 120 characters."),
+  authSigner: z.string().trim().max(120, "Keep the name under 120 characters."),
   authDate: optDate,
   sourceIps: z
     .string()
     .trim()
-    .max(400, "List at most a few source ranges (400 characters).")
-    .regex(/^[0-9a-fA-F:.,/\s-]*$/, "Source IPs take addresses and ranges only, e.g. 198.51.100.24, 203.0.113.0/28."),
+    .max(400, "That's too many addresses (400 characters at most).")
+    .regex(/^[0-9a-fA-F:.,/\s-]*$/, "Use numbers-only internet addresses, separated by commas, e.g. 198.51.100.24, 203.0.113.0/28."),
   whitelistConfirmed: z.boolean(),
   credsInVault: vaultRef,
   emergencyContactId: z.union([z.literal(""), uuid]),
@@ -167,7 +187,7 @@ const goSchema = z.object({
 export async function saveGoAction(_: EngFormState, form: FormData): Promise<EngFormState> {
   const g = await guard(form.get("id"));
   if ("error" in g) return { error: g.error };
-  if (!isOffensive(g.eng.type as EngType)) return { error: "Go / No-Go applies to pentests and red teams only." };
+  if (!isOffensive(g.eng.type as EngType)) return { error: "Safety checks are only for security tests and red teams." };
   const p = goSchema.safeParse({
     authSigner: str(form, "authSigner"),
     authDate: str(form, "authDate"),
@@ -185,7 +205,7 @@ export async function saveGoAction(_: EngFormState, form: FormData): Promise<Eng
       .from(schema.contacts)
       .where(and(eq(schema.contacts.id, v.emergencyContactId), eq(schema.contacts.accountId, g.eng.accountId)))
       .limit(1);
-    if (!c) return { error: "Pick the stop contact from this account's contacts." };
+    if (!c) return { error: "Choose the person to call from this client's people." };
   }
   const next = {
     authSigner: v.authSigner || null,
@@ -196,12 +216,28 @@ export async function saveGoAction(_: EngFormState, form: FormData): Promise<Eng
     emergencyContactId: v.emergencyContactId || null,
   };
   const changed = (Object.keys(next) as (keyof typeof next)[]).filter((k) => (g.eng[k] ?? null) !== (next[k] ?? null));
-  if (!changed.length) return { ok: "Nothing changed.", at: Date.now() };
+  if (!changed.length) return { ok: "Nothing changed: the safety checks were already like this.", at: Date.now() };
   await db.update(schema.engagements).set(next).where(eq(schema.engagements.id, g.eng.id));
   await log(g, "engagement.go_nogo", changed, g.eng.ref);
   done(g.eng.id);
-  const warn = g.eng.state === "Testing live" ? "Testing is live: check the verdict is still GO." : undefined;
-  return { ok: "Launch checks saved.", warn, at: Date.now() };
+  const [stop] = next.emergencyContactId
+    ? await db
+        .select({ id: schema.contacts.id, name: schema.contacts.name, phone: schema.contacts.phone })
+        .from(schema.contacts)
+        .where(eq(schema.contacts.id, next.emergencyContactId))
+        .limit(1)
+    : [];
+  const checks = goChecks(next, stop ?? null);
+  const left = checks.filter((c) => !c.done);
+  const warn = g.eng.state === "Testing live" && left.length ? "Testing is running now, and a safety check is no longer green. Fix it straight away." : undefined;
+  return {
+    ok: "Safety checks saved.",
+    next: left.length
+      ? `${4 - left.length} of 4 checks done. Still to do: ${left[0].missing[0]?.toLowerCase() ?? left[0].label.toLowerCase()}.`
+      : "All four checks are green: this project is ready to test.",
+    warn,
+    at: Date.now(),
+  };
 }
 
 /* ----------------------------------------------------------------------------
@@ -210,15 +246,15 @@ export async function saveGoAction(_: EngFormState, form: FormData): Promise<Eng
 
 const assetSchema = z.object({
   type: z.enum(ASSET_TYPES),
-  label: z.string().trim().min(1, "Every asset row needs a label.").max(160, "Keep asset labels under 160 characters."),
-  count: z.coerce.number().int("Counts are whole numbers.").min(0).max(1_000_000),
+  label: z.string().trim().min(1, "Every row needs a name, e.g. Customer portal. Fill it in or remove the row.").max(160, "Keep each name under 160 characters."),
+  count: z.coerce.number().int("How many: use whole numbers.").min(0, "How many can't be below zero.").max(1_000_000),
   inScope: z.boolean(),
 });
 const scopeSchema = z.object({
   environment: z.string().trim().max(80),
   approach: z.union([z.literal(""), z.enum(APPROACHES)]),
-  methodology: z.string().trim().max(200, "Keep the methodology under 200 characters."),
-  assets: z.array(assetSchema).max(200, "A scope sheet holds at most 200 asset rows."),
+  methodology: z.string().trim().max(200, "Keep the testing method under 200 characters."),
+  assets: z.array(assetSchema).max(200, "The list holds at most 200 rows."),
 });
 
 export async function saveScopeAction(_: EngFormState, form: FormData): Promise<EngFormState> {
@@ -228,8 +264,9 @@ export async function saveScopeAction(_: EngFormState, form: FormData): Promise<
   const labels = form.getAll("assetLabel").map(String);
   const countsIn = form.getAll("assetCount").map(String);
   const ins = form.getAll("assetIn").map(String);
-  if (types.length > 200) return { error: "A scope sheet holds at most 200 asset rows." };
-  if (labels.length !== types.length || countsIn.length !== types.length || ins.length !== types.length) return { error: "The asset table didn't arrive intact. Reload and try again." };
+  if (types.length > 200) return { error: "The list holds at most 200 rows." };
+  if (labels.length !== types.length || countsIn.length !== types.length || ins.length !== types.length)
+    return { error: "The list didn't arrive complete. Reload the page and try again." };
   const p = scopeSchema.safeParse({
     environment: str(form, "environment"),
     approach: str(form, "approach"),
@@ -249,7 +286,14 @@ export async function saveScopeAction(_: EngFormState, form: FormData): Promise<
     .where(eq(schema.engagements.id, g.eng.id));
   await log(g, "engagement.scope", ["environment", "approach", "methodology", "scope"], `${g.eng.ref}: ${p.data.assets.length} asset rows`);
   done(g.eng.id);
-  return { ok: `Scope saved · ${p.data.assets.length} asset row${p.data.assets.length === 1 ? "" : "s"}.`, at: Date.now() };
+  const off = p.data.assets.filter((a) => !a.inScope).length;
+  return {
+    ok: `"What we're testing" saved: ${plural(p.data.assets.length, "row")}.`,
+    next: off
+      ? `Testers work only from this list. The ${plural(off, "row")} marked "Never test" stay off-limits.`
+      : "Testers work only from this list. Mark anything they must not touch as \"Never test\".",
+    at: Date.now(),
+  };
 }
 
 /* ----------------------------------------------------------------------------
@@ -257,8 +301,13 @@ export async function saveScopeAction(_: EngFormState, form: FormData): Promise<
    ---------------------------------------------------------------------------- */
 
 const findingSchema = z.object({
-  code: z.string().trim().min(1, "Give the finding a code, e.g. AW-05.").max(20).regex(/^[A-Za-z0-9._-]+$/, "Codes use letters, digits, dots and dashes."),
-  title: z.string().trim().min(3, "Write a one-line title.").max(140, "One line: 140 characters at most. Detail stays in the reporting tool."),
+  code: z
+    .string()
+    .trim()
+    .min(1, "Give the problem a short code, e.g. AW-05.")
+    .max(20, "Keep the code under 20 characters.")
+    .regex(/^[A-Za-z0-9._-]+$/, "Codes use letters, numbers, dots and dashes only, e.g. AW-05."),
+  title: z.string().trim().min(3, "Write a one-line summary of the problem.").max(140, "One line only: 140 characters at most. The details go in the report."),
   severity: z.enum(["critical", "high", "medium", "low"]),
   reportedAt: isoDate,
 });
@@ -266,17 +315,17 @@ const findingSchema = z.object({
 export async function addFindingAction(_: EngFormState, form: FormData): Promise<EngFormState> {
   const g = await guard(form.get("id"), { cap: "findings" });
   if ("error" in g) return { error: g.error };
-  if (!isOffensive(g.eng.type as EngType) && g.eng.type !== "grc") return { error: "Findings are logged on pentest, red team and GRC engagements." };
+  if (!isOffensive(g.eng.type as EngType) && g.eng.type !== "grc") return { error: "Security problems are only logged on security tests and audits." };
   const p = findingSchema.safeParse({ code: str(form, "code"), title: str(form, "title"), severity: str(form, "severity"), reportedAt: str(form, "reportedAt") });
   if (!p.success) return { error: firstIssue(p.error) };
-  if (dayNum(p.data.reportedAt) > dayNum(todayIso())) return { error: "The reported date can't be in the future." };
+  if (dayNum(p.data.reportedAt) > dayNum(todayIso())) return { error: "The date found can't be in the future. Pick today or an earlier day." };
   const db = await getDb();
   const [dup] = await db
     .select({ id: schema.findings.id })
     .from(schema.findings)
     .where(and(eq(schema.findings.engagementId, g.eng.id), eq(schema.findings.code, p.data.code)))
     .limit(1);
-  if (dup) return { error: `${p.data.code} is already on this ledger.` };
+  if (dup) return { error: `${p.data.code} is already used on this project. Pick the next free code.` };
   const [row] = await db
     .insert(schema.findings)
     .values({ engagementId: g.eng.id, ...p.data, status: "open" })
@@ -292,7 +341,11 @@ export async function addFindingAction(_: EngFormState, form: FormData): Promise
     ...(await requestMeta()),
   });
   done(g.eng.id, ["/radar"]);
-  return { ok: `${p.data.code} added. Its exposure clock is running.`, at: Date.now() };
+  return {
+    ok: `Problem ${p.data.code} logged.`,
+    next: "Its days-open counter started from the date found. Change its status when the client fixes it.",
+    at: Date.now(),
+  };
 }
 
 export async function setFindingStatusAction(_: EngFormState, form: FormData): Promise<EngFormState> {
@@ -300,15 +353,15 @@ export async function setFindingStatusAction(_: EngFormState, form: FormData): P
   if ("error" in g) return { error: g.error };
   const fid = uuid.safeParse(form.get("findingId"));
   const status = z.enum(["open", "fixed", "risk_accepted", "retest_failed"]).safeParse(form.get("status"));
-  if (!fid.success || !status.success) return { error: "Pick a status." };
+  if (!fid.success || !status.success) return { error: "Pick a status from the list." };
   const db = await getDb();
   const [f] = await db
     .select()
     .from(schema.findings)
     .where(and(eq(schema.findings.id, fid.data), eq(schema.findings.engagementId, g.eng.id)))
     .limit(1);
-  if (!f) return { error: "That finding isn't on this engagement." };
-  if (f.status === status.data) return { ok: "No change.", at: Date.now() };
+  if (!f) return { error: "That problem isn't on this project any more. Reload the page." };
+  if (f.status === status.data) return { ok: "No change: it already had that status.", at: Date.now() };
   const closed = status.data === "fixed" || status.data === "risk_accepted";
   await db
     .update(schema.findings)
@@ -325,7 +378,14 @@ export async function setFindingStatusAction(_: EngFormState, form: FormData): P
     ...(await requestMeta()),
   });
   done(g.eng.id, ["/radar"]);
-  return { ok: `${f.code} is now ${status.data.replace("_", " ")}.`, at: Date.now() };
+  const WORDS = {
+    open: ["Still open", "It counts days open again."],
+    fixed: ["Fixed", "It stops counting days open."],
+    risk_accepted: ["Client accepts the risk", "The client chose not to fix it, so it stops counting days open."],
+    retest_failed: ["Re-check failed", "The fix didn't work. It's open again and keeps counting days."],
+  } as const;
+  const [word, then] = WORDS[status.data];
+  return { ok: `${f.code} is now "${word}".`, next: then, at: Date.now() };
 }
 
 /* ----------------------------------------------------------------------------
@@ -337,8 +397,8 @@ export async function saveRetestAction(_: EngFormState, form: FormData): Promise
   if ("error" in g) return { error: g.error };
   const p = z
     .object({
-      retestsIncluded: z.coerce.number().int().min(0, "Retests can't be negative.").max(10, "At most 10 retests."),
-      retestWindowDays: z.coerce.number().int().min(0).max(365, "The retest window is at most 365 days."),
+      retestsIncluded: z.coerce.number().int("Use a whole number of re-checks.").min(0, "Re-checks can't be below zero.").max(10, "At most 10 re-checks."),
+      retestWindowDays: z.coerce.number().int("Use whole days.").min(0, "Days can't be below zero.").max(365, "The window is at most 365 days."),
     })
     .safeParse({ retestsIncluded: str(form, "retestsIncluded"), retestWindowDays: str(form, "retestWindowDays") });
   if (!p.success) return { error: firstIssue(p.error) };
@@ -346,15 +406,19 @@ export async function saveRetestAction(_: EngFormState, form: FormData): Promise
   await db.update(schema.engagements).set(p.data).where(eq(schema.engagements.id, g.eng.id));
   await log(g, "engagement.retest", ["retestsIncluded", "retestWindowDays"], g.eng.ref);
   done(g.eng.id, ["/radar"]);
-  return { ok: "Retest entitlement saved.", at: Date.now() };
+  return {
+    ok: "Re-check terms saved.",
+    next: `The client gets ${plural(p.data.retestsIncluded, "re-check")} within ${plural(p.data.retestWindowDays, "day")} of the report being sent.`,
+    at: Date.now(),
+  };
 }
 
 const reportRef = z
   .string()
   .trim()
-  .max(300, "Keep the report reference under 300 characters.")
-  .refine((v) => !/^file:|\\\\|^[a-z]:\\/i.test(v), "Record the reporting tool's link or ID, not a file path.")
-  .refine((v) => !/\.(pdf|docx?|xlsx?|zip|7z|rar)(\?|$)/i.test(v), "That's a report file. Keep files in the reporting tool and record its link or ID.");
+  .max(300, "Keep it under 300 characters.")
+  .refine((v) => !/^file:|\\\\|^[a-z]:\\/i.test(v), "That's a file on a computer. Paste the reporting tool's link or ID instead.")
+  .refine((v) => !/\.(pdf|docx?|xlsx?|zip|7z|rar)(\?|$)/i.test(v), "That's a report file. Keep files in the reporting tool and paste its link or ID here.");
 
 export async function saveDeliveredAction(_: EngFormState, form: FormData): Promise<EngFormState> {
   const g = await guard(form.get("id"));
@@ -380,7 +444,14 @@ export async function saveDeliveredAction(_: EngFormState, form: FormData): Prom
     .where(eq(schema.engagements.id, g.eng.id));
   await log(g, "engagement.delivered_gate", ["qaReviewer", "signoffDate", "passwordSeparate", "reportRef"], g.eng.ref);
   done(g.eng.id);
-  return { ok: "Delivered gate saved.", at: Date.now() };
+  const left = qaChecks({ ...p.data, qaReviewer: p.data.qaReviewer || null, reportRef: p.data.reportRef || null }).filter((c) => !c.done);
+  return {
+    ok: "Report checks saved.",
+    next: left.length
+      ? `${4 - left.length} of 4 done. Still to do: ${left[0].missing[0]?.toLowerCase() ?? left[0].label.toLowerCase()}.`
+      : 'All four are done: you can move the project to "Report sent".',
+    at: Date.now(),
+  };
 }
 
 /* ----------------------------------------------------------------------------
@@ -390,7 +461,7 @@ export async function saveDeliveredAction(_: EngFormState, form: FormData): Prom
 export async function toggleSocItemAction(_: EngFormState, form: FormData): Promise<EngFormState> {
   const g = await guard(form.get("id"));
   if ("error" in g) return { error: g.error };
-  if (g.eng.type !== "soc") return { error: "Onboarding checklists belong to SOC engagements." };
+  if (g.eng.type !== "soc") return { error: "Set-up checklists are only for monitoring projects." };
   const list = g.eng.socChecklist ?? [];
   const i = z.coerce.number().int().min(0).max(list.length - 1).safeParse(form.get("index"));
   if (!i.success) return { error: "That checklist item no longer exists. Reload the page." };
@@ -399,17 +470,22 @@ export async function toggleSocItemAction(_: EngFormState, form: FormData): Prom
   await db.update(schema.engagements).set({ socChecklist: next }).where(eq(schema.engagements.id, g.eng.id));
   await log(g, "engagement.soc_checklist", ["socChecklist"], `${g.eng.ref}: item ${i.data + 1} ${next[i.data].done ? "done" : "reopened"}`);
   done(g.eng.id);
-  return { ok: next[i.data].done ? "Ticked." : "Reopened.", at: Date.now() };
+  const doneCount = next.filter((x) => x.done).length;
+  return {
+    ok: next[i.data].done ? `Ticked: ${next[i.data].item}.` : `Un-ticked: ${next[i.data].item}.`,
+    next: doneCount === next.length ? "Every set-up step is done." : `${doneCount} of ${next.length} set-up steps done.`,
+    at: Date.now(),
+  };
 }
 
 export async function addSocItemAction(_: EngFormState, form: FormData): Promise<EngFormState> {
   const g = await guard(form.get("id"));
   if ("error" in g) return { error: g.error };
-  if (g.eng.type !== "soc") return { error: "Onboarding checklists belong to SOC engagements." };
-  const item = z.string().trim().min(2, "Name the item.").max(120, "Keep items under 120 characters.").safeParse(form.get("item") ?? "");
+  if (g.eng.type !== "soc") return { error: "Set-up checklists are only for monitoring projects." };
+  const item = z.string().trim().min(2, "Type what needs doing, e.g. Connect the firewall logs.").max(120, "Keep each step under 120 characters.").safeParse(form.get("item") ?? "");
   if (!item.success) return { error: firstIssue(item.error) };
   const list = g.eng.socChecklist ?? [];
-  if (list.length >= 50) return { error: "The checklist holds at most 50 items." };
+  if (list.length >= 50) return { error: "The checklist holds at most 50 steps." };
   const db = await getDb();
   await db
     .update(schema.engagements)
@@ -417,22 +493,27 @@ export async function addSocItemAction(_: EngFormState, form: FormData): Promise
     .where(eq(schema.engagements.id, g.eng.id));
   await log(g, "engagement.soc_checklist", ["socChecklist"], `${g.eng.ref}: item added`);
   done(g.eng.id);
-  return { ok: "Item added.", at: Date.now() };
+  return { ok: `Added "${item.data}" to the checklist.`, next: "Tick it when it's done.", at: Date.now() };
 }
 
 export async function saveServiceDatesAction(_: EngFormState, form: FormData): Promise<EngFormState> {
   const g = await guard(form.get("id"));
   if ("error" in g) return { error: g.error };
-  if (g.eng.type !== "soc" && g.eng.type !== "licence") return { error: "Service dates apply to SOC and licence engagements." };
+  if (g.eng.type !== "soc" && g.eng.type !== "licence") return { error: "Service dates are only for monitoring and licence projects." };
   const p = z.object({ goLive: optDate, contractEnd: optDate }).safeParse({ goLive: str(form, "goLive"), contractEnd: str(form, "contractEnd") });
   if (!p.success) return { error: firstIssue(p.error) };
-  if (p.data.goLive && p.data.contractEnd && dayNum(p.data.contractEnd) < dayNum(p.data.goLive)) return { error: "The contract can't end before go-live." };
+  if (p.data.goLive && p.data.contractEnd && dayNum(p.data.contractEnd) < dayNum(p.data.goLive))
+    return { error: "The contract can't end before the service starts. Check both dates." };
   const set = g.eng.type === "soc" ? p.data : { contractEnd: p.data.contractEnd };
   const db = await getDb();
   await db.update(schema.engagements).set(set).where(eq(schema.engagements.id, g.eng.id));
   await log(g, "engagement.dates", Object.keys(set), g.eng.ref);
   done(g.eng.id, ["/radar"]);
-  return { ok: "Dates saved.", at: Date.now() };
+  return {
+    ok: "Dates saved.",
+    next: p.data.contractEnd ? "Renewals will remind the team before the contract ends." : "Add the contract end date so Renewals can remind the team in time.",
+    at: Date.now(),
+  };
 }
 
 /* ----------------------------------------------------------------------------
@@ -440,15 +521,15 @@ export async function saveServiceDatesAction(_: EngFormState, form: FormData): P
    ---------------------------------------------------------------------------- */
 
 const assignSchema = z.object({
-  userId: uuid,
-  role: z.enum(["lead", "support", "analyst"]),
+  userId: z.uuid("Choose who to book."),
+  role: z.enum(["lead", "support", "analyst"], "Choose their role on the project."),
   startDate: isoDate,
   endDate: isoDate,
   daysPerWeek: z.coerce
     .number()
     .min(0.5, "Book at least half a day a week.")
     .max(5, "At most 5 days a week.")
-    .refine((n) => Number.isInteger(n * 2), "Book in half days."),
+    .refine((n) => Number.isInteger(n * 2), "Book in half days, e.g. 2.5."),
 });
 
 export async function addAssignmentAction(_: EngFormState, form: FormData): Promise<EngFormState> {
@@ -463,7 +544,7 @@ export async function addAssignmentAction(_: EngFormState, form: FormData): Prom
   });
   if (!p.success) return { error: firstIssue(p.error) };
   const v = p.data;
-  if (dayNum(v.endDate) < dayNum(v.startDate)) return { error: "The booking ends before it starts." };
+  if (dayNum(v.endDate) < dayNum(v.startDate)) return { error: "The end date is before the start date. Swap them round." };
   if (dayNum(v.endDate) - dayNum(v.startDate) > 730) return { error: "Book at most two years at a time." };
   const db = await getDb();
   const [who] = await db
@@ -471,11 +552,11 @@ export async function addAssignmentAction(_: EngFormState, form: FormData): Prom
     .from(schema.users)
     .where(and(eq(schema.users.id, v.userId), eq(schema.users.role, "delivery"), eq(schema.users.active, true)))
     .limit(1);
-  if (!who) return { error: "Pick an active delivery consultant." };
+  if (!who) return { error: "Choose someone from the delivery team." };
   // Nobody is booked until delivery accepts the handover packet.
   if (g.eng.dealId) {
     const [deal] = await db.select({ handover: schema.deals.handover }).from(schema.deals).where(eq(schema.deals.id, g.eng.dealId)).limit(1);
-    if (deal && deal.handover !== "accepted") return { error: "Accept the handover packet before booking consultants. It's on the deal in Pipeline." };
+    if (deal && deal.handover !== "accepted") return { error: "Accept the handover form first (it's on the deal), then you can book people." };
   }
   const [row] = await db
     .insert(schema.assignments)
@@ -494,10 +575,12 @@ export async function addAssignmentAction(_: EngFormState, form: FormData): Prom
   const loads = await weeklyLoad(v.userId, v.startDate, v.endDate);
   const over = loads.filter((l) => l.booked > l.capacity + 1e-9);
   done(g.eng.id, ["/bench"]);
+  const worst = [...over].sort((a, b) => b.booked - a.booked)[0];
   return {
-    ok: `${who.name} booked.`,
-    warn: over.length
-      ? `Clash: ${who.name} is over capacity in ${over.length} week${over.length === 1 ? "" : "s"} (worst W${over.sort((a, b) => b.booked - a.booked)[0].week}: ${d1(over[0].booked)}d of ${d1(over[0].capacity)}d).`
+    ok: `${who.name} is booked on this project, ${d1(v.daysPerWeek)} days a week.`,
+    next: "They now show on the Team schedule.",
+    warn: worst
+      ? `Too much work: ${who.name} is overbooked in ${plural(over.length, "week")}. In week ${worst.week} they'd have ${d1(worst.booked)} days but can only work ${d1(worst.capacity)}.`
       : undefined,
     at: Date.now(),
   };
@@ -507,13 +590,19 @@ export async function removeAssignmentAction(_: EngFormState, form: FormData): P
   const g = await guard(form.get("id"), { leadOnly: true });
   if ("error" in g) return { error: g.error };
   const aid = uuid.safeParse(form.get("assignmentId"));
-  if (!aid.success) return { error: "That booking no longer exists." };
+  if (!aid.success) return { error: "That booking no longer exists. Reload the page." };
   const db = await getDb();
+  const [whose] = await db
+    .select({ name: schema.users.name })
+    .from(schema.assignments)
+    .innerJoin(schema.users, eq(schema.users.id, schema.assignments.userId))
+    .where(and(eq(schema.assignments.id, aid.data), eq(schema.assignments.engagementId, g.eng.id)))
+    .limit(1);
   const [gone] = await db
     .delete(schema.assignments)
     .where(and(eq(schema.assignments.id, aid.data), eq(schema.assignments.engagementId, g.eng.id)))
     .returning({ id: schema.assignments.id });
-  if (!gone) return { error: "That booking no longer exists." };
+  if (!gone) return { error: "That booking no longer exists. Reload the page." };
   await audit({
     actorId: g.user.id,
     actorEmail: g.user.email,
@@ -524,7 +613,11 @@ export async function removeAssignmentAction(_: EngFormState, form: FormData): P
     ...(await requestMeta()),
   });
   done(g.eng.id, ["/bench"]);
-  return { ok: "Booking removed.", at: Date.now() };
+  return {
+    ok: whose ? `${whose.name} is off this project.` : "Booking removed.",
+    next: "Their days are free again on the Team schedule.",
+    at: Date.now(),
+  };
 }
 
 /* ----------------------------------------------------------------------------
@@ -541,18 +634,18 @@ export async function confirmWeekAction(_: EngFormState, form: FormData): Promis
     .innerJoin(schema.users, eq(schema.users.id, schema.assignments.userId))
     .where(eq(schema.assignments.engagementId, g.eng.id));
   const ids = form.getAll("assignmentId").map(String);
-  if (!ids.length) return { error: "Nobody is booked on this engagement this week." };
+  if (!ids.length) return { error: "Nobody is booked on this project this week, so there's nothing to confirm." };
   const parts: string[] = [];
   for (const id of ids) {
     const a = team.find((t) => t.id === id);
-    if (!a) return { error: "The team changed while you were editing. Reload and confirm again." };
+    if (!a) return { error: "The team changed while you were editing. Reload the page and confirm again." };
     const d = z.coerce
       .number()
       .min(0)
       .max(7)
       .refine((n) => Number.isInteger(n * 2), "Half days only.")
       .safeParse(form.get(`days_${id}`));
-    if (!d.success) return { error: `Check ${a.name}'s days: half days from 0 to 7.` };
+    if (!d.success) return { error: `Check ${a.name}'s days: use half days from 0 to 7.` };
     parts.push(`${a.name.split(" ")[0]} ${d.data.toFixed(1)}d`);
   }
   const week = isoWeek(mondayOf(dayNum(todayIso())));
@@ -560,5 +653,9 @@ export async function confirmWeekAction(_: EngFormState, form: FormData): Promis
   await db.insert(schema.touches).values({ accountId: g.eng.accountId, engagementId: g.eng.id, kind: "note", note, userId: g.user.id });
   await log(g, "engagement.actuals", ["actuals"], `${g.eng.ref} W${week}`);
   done(g.eng.id, ["/bench"]);
-  return { ok: `W${week} confirmed.`, at: Date.now() };
+  return {
+    ok: `Week ${week} confirmed.`,
+    next: "Thanks. Real days worked help plan the team's next weeks.",
+    at: Date.now(),
+  };
 }

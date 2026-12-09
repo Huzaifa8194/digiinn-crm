@@ -4,35 +4,46 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  Activity,
-  Briefcase,
-  Building2,
-  CircleDot,
-  Clock,
-  Filter,
-  Inbox,
-  LogOut,
-  Menu,
-  Radar,
-  ShieldCheck,
-  Users,
-  UserCog,
-} from "lucide-react";
+  ListChecks,
+  Tray,
+  Handshake,
+  Buildings,
+  ShieldCheckered,
+  ArrowsClockwise,
+  UsersThree,
+  Waveform,
+  Eye,
+  IdentificationBadge,
+  Broadcast,
+  BookOpenText,
+  SignOut,
+  List,
+} from "@phosphor-icons/react";
 
-export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; count?: number; alert?: boolean; admin?: boolean };
+export type NavItem = {
+  href: string;
+  label: string;
+  /** One plain sentence shown as the tooltip, e.g. "Everything you need to do today". */
+  hint?: string;
+  icon: keyof typeof ICONS;
+  count?: number;
+  alert?: boolean;
+  admin?: boolean;
+};
 
 const ICONS = {
-  today: Clock,
-  inbox: Inbox,
-  pipeline: Filter,
-  accounts: Building2,
-  engagements: Briefcase,
-  radar: Radar,
-  bench: Users,
-  wire: Activity,
-  watchtower: ShieldCheck,
-  users: UserCog,
-  live: CircleDot,
+  today: ListChecks,
+  inbox: Tray,
+  pipeline: Handshake,
+  accounts: Buildings,
+  engagements: ShieldCheckered,
+  radar: ArrowsClockwise,
+  bench: UsersThree,
+  wire: Waveform,
+  watchtower: Eye,
+  users: IdentificationBadge,
+  live: Broadcast,
+  guide: BookOpenText,
 };
 
 export function Wordmark() {
@@ -91,8 +102,8 @@ export function Shell({
   const link = (n: NavItem) => {
     const Icon = ICONS[n.icon];
     return (
-      <Link key={n.href} href={n.href} aria-current={isOn(n.href) ? "page" : undefined}>
-        <Icon strokeWidth={1.75} aria-hidden />
+      <Link key={n.href} href={n.href} aria-current={isOn(n.href) ? "page" : undefined} title={n.hint}>
+        <Icon size={18} weight={isOn(n.href) ? "fill" : "duotone"} aria-hidden />
         {n.label}
         {n.count ? <span className={`count${n.alert ? " alert" : ""}`}>{n.count}</span> : null}
       </Link>
@@ -103,7 +114,7 @@ export function Shell({
     <div className={`app${open ? " nav-open" : ""}`}>
       <div className="mobile-top">
         <button className="icon-btn" aria-label="Open navigation" aria-expanded={open} onClick={() => setOpen(true)}>
-          <Menu size={20} />
+          <List size={22} />
         </button>
         <b>
           Digiinn360<small>CRM</small>
@@ -116,8 +127,10 @@ export function Shell({
         </Link>
         <nav className="nav">
           {main.map(link)}
-          {admin.length > 0 && <div className="sep">ADMIN</div>}
+          {admin.length > 0 && <div className="sep">ADMIN ONLY</div>}
           {admin.map(link)}
+          <div className="sep">NEW HERE?</div>
+          {link({ href: "/guide", label: "How the CRM works", hint: "A two-minute picture guide to everything here", icon: "guide" })}
         </nav>
         <div className="wk" aria-label={`${quarter}, week ${week} of ${weeks}`}>
           {quarter} · WEEK {week} OF {weeks}
@@ -139,7 +152,7 @@ export function Shell({
           </div>
           <form action={logout}>
             <button className="icon-btn" aria-label="Sign out" title="Sign out">
-              <LogOut size={16} />
+              <SignOut size={18} />
             </button>
           </form>
         </div>

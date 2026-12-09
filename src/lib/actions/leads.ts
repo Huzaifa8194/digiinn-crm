@@ -8,10 +8,12 @@ import { getDb, schema } from "@/db";
 import { audit } from "@/lib/audit";
 import { requireUser, requestMeta } from "@/lib/auth/session";
 import { requireCan } from "@/lib/auth/rbac";
-import type { FormState } from "@/lib/auth/actions";
 import { LINES, PIPELINES, PRODUCTS, type DealType } from "@/lib/stages";
 import { STATUS_LABEL, type LeadStatus } from "@/lib/data/leads";
 import { nextRef } from "@/lib/data/deals";
+
+/** What every action returns: a plain sentence, and what happens next. */
+type Result = { error?: string; ok?: string; next?: string };
 
 /** Thrown inside a transaction to roll back and show the person a plain message. */
 class Refusal extends Error {}
@@ -42,14 +44,15 @@ function refresh(leadId: string) {
   revalidatePath("/today");
 }
 
-async function isSeller(userId: string) {
+/** The person's name if they're an active sales person or admin, otherwise null. */
+async function sellerName(userId: string) {
   const db = await getDb();
   const [u] = await db
-    .select({ id: schema.users.id })
+    .select({ name: schema.users.name })
     .from(schema.users)
     .where(and(eq(schema.users.id, userId), eq(schema.users.active, true), inArray(schema.users.role, ["sales", "admin"])))
     .limit(1);
-  return !!u;
+  return u?.name ?? null;
 }
 
 /** Moves a lead to a new status, logging the stage event. Returns the old status, or a refusal message. */
@@ -69,8 +72,8 @@ async function moveStatus(
         .where(eq(schema.leads.id, leadId))
         .for("update")
         .limit(1);
-      if (!lead) throw new Refusal("That lead no longer exists.");
-      if (!allowedFrom.includes(lead.status)) throw new Refusal(`This lead is already ${STATUS_LABEL[lead.status].toLowerCase()}. Reload the page.`);
+      if (!lead) throw new Refusal("This enquiry no longer exists. Go back to New enquiries.");
+      if (!allowedFrom.includes(lead.status)) throw new Refusal(`Someone already changed this enquiry (it's now “${STATUS_LABEL[lead.status]}”). Reload the page to see the latest.`);
       const next = typeof to === "function" ? to(lead) : to;
       const now = new Date();
       await tx
@@ -91,15 +94,16 @@ async function moveStatus(
   }
 }
 
-export async function assignLeadAction(_: FormState, form: FormData): Promise<FormState> {
+export async function assignLeadAction(_: unknown, form: FormData): Promise<Result> {
   const user = await gate();
   const p = z.object({ id, ownerId: z.union([z.literal(""), z.uuid()]) }).safeParse({ id: f(form, "id"), ownerId: f(form, "ownerId") });
-  if (!p.success) return { error: "Pick someone from the list." };
+  if (!p.success) return { error: "Pick someone from the list, then press Save." };
   const ownerId = p.data.ownerId || null;
-  if (ownerId && !(await isSeller(ownerId))) return { error: "Leads can only go to active sales people or admins." };
+  const ownerName = ownerId ? await sellerName(ownerId) : null;
+  if (ownerId && !ownerName) return { error: "Enquiries can only be looked after by active sales people or admins. Pick someone else." };
   const db = await getDb();
   const res = await db.update(schema.leads).set({ ownerId }).where(eq(schema.leads.id, p.data.id)).returning({ id: schema.leads.id });
-  if (!res.length) return { error: "That lead no longer exists." };
+  if (!res.length) return { error: "This enquiry no longer exists. Go back to New enquiries." };
   await audit({
     actorId: user.id,
     actorEmail: user.email,
@@ -111,16 +115,21 @@ export async function assignLeadAction(_: FormState, form: FormData): Promise<Fo
     ...(await requestMeta()),
   });
   refresh(p.data.id);
-  return { ok: ownerId ? "Owner saved." : "Lead is unassigned." };
+  return ownerId
+    ? {
+        ok: ownerId === user.id ? "Saved. You're looking after this enquiry." : `Saved. ${ownerName} is looking after this enquiry.`,
+        next: "What happens next: it shows on their Today page until someone replies.",
+      }
+    : { ok: "Saved. Nobody is looking after this enquiry now.", next: "What happens next: it shows under “Nobody's yet” so someone can pick it up." };
 }
 
 /** Logs a reply to the visitor. The first one stops the response clock and moves New → Contacted. */
-export async function touchLeadAction(_: FormState, form: FormData): Promise<FormState> {
+export async function touchLeadAction(_: unknown, form: FormData): Promise<Result> {
   const user = await gate();
   const p = z
     .object({ id, channel: z.enum(["email", "call", "meeting"]), note: str(1000) })
     .safeParse({ id: f(form, "id"), channel: f(form, "channel"), note: f(form, "note") });
-  if (!p.success) return { error: "Choose how you replied (email, call or meeting) and keep the note under 1,000 characters." };
+  if (!p.success) return { error: "Choose how you replied (email, call or meeting), and keep the note under 1,000 characters." };
   const r = await moveStatus(p.data.id, OPEN, (l) => (l.status === "new" ? "contacted" : l.status), user.id, {
     stampTouch: true,
     touch: { kind: p.data.channel, ball: p.data.channel === "meeting" ? "4" : "1", note: p.data.note },
@@ -137,13 +146,15 @@ export async function touchLeadAction(_: FormState, form: FormData): Promise<For
     ...(await requestMeta()),
   });
   refresh(p.data.id);
-  return { ok: r.from === "new" ? "Marked contacted. The response clock has stopped." : "Touch logged." };
+  return r.from === "new"
+    ? { ok: "Marked as replied. The reply clock has stopped.", next: "What happens next: keep talking. When there's real work to price, press “Turn into a deal”." }
+    : { ok: "Reply logged.", next: "It's added to this enquiry's history so everyone can see the conversation." };
 }
 
-export async function qualifyLeadAction(_: FormState, form: FormData): Promise<FormState> {
+export async function qualifyLeadAction(_: unknown, form: FormData): Promise<Result> {
   const user = await gate();
   const p = id.safeParse(f(form, "id"));
-  if (!p.success) return { error: "That lead couldn't be found." };
+  if (!p.success) return { error: "This enquiry couldn't be found. Go back to New enquiries and open it again." };
   const r = await moveStatus(p.data, ["new", "contacted"], "qualified", user.id, { stampTouch: true });
   if ("error" in r) return { error: r.error };
   await audit({
@@ -157,15 +168,15 @@ export async function qualifyLeadAction(_: FormState, form: FormData): Promise<F
     ...(await requestMeta()),
   });
   refresh(p.data);
-  return { ok: "Qualified. Convert it to a deal when there is something to scope." };
+  return { ok: "Marked as a good fit.", next: "What happens next: when you can price the work, press “Turn into a deal”." };
 }
 
-export async function closeLeadAction(_: FormState, form: FormData): Promise<FormState> {
+export async function closeLeadAction(_: unknown, form: FormData): Promise<Result> {
   const user = await gate();
   const p = z
     .object({ id, reason: z.string().trim().min(3, "short").max(300) })
     .safeParse({ id: f(form, "id"), reason: f(form, "reason") });
-  if (!p.success) return { error: "Say in a few words why it's no fit (3–300 characters)." };
+  if (!p.success) return { error: "Say in a few words why it's not a fit (3 to 300 characters), e.g. “Student project, no budget”." };
   const r = await moveStatus(p.data.id, OPEN, "closed", user.id, { touch: { kind: "note", ball: null, note: `Closed, no fit: ${p.data.reason}` } });
   if ("error" in r) return { error: r.error };
   await audit({
@@ -179,13 +190,16 @@ export async function closeLeadAction(_: FormState, form: FormData): Promise<For
     ...(await requestMeta()),
   });
   refresh(p.data.id);
-  return { ok: "Closed as no fit." };
+  return {
+    ok: "Closed as not a fit.",
+    next: "It moved to the “Not a fit” tab with your reason. The sender isn't told. You can reopen it any time.",
+  };
 }
 
-export async function spamLeadAction(_: FormState, form: FormData): Promise<FormState> {
+export async function spamLeadAction(_: unknown, form: FormData): Promise<Result> {
   const user = await gate();
   const p = id.safeParse(f(form, "id"));
-  if (!p.success) return { error: "That lead couldn't be found." };
+  if (!p.success) return { error: "This enquiry couldn't be found. Go back to New enquiries and open it again." };
   const r = await moveStatus(p.data, [...OPEN, "closed"], "spam", user.id);
   if ("error" in r) return { error: r.error };
   await audit({
@@ -199,13 +213,13 @@ export async function spamLeadAction(_: FormState, form: FormData): Promise<Form
     ...(await requestMeta()),
   });
   refresh(p.data);
-  return { ok: "Marked as spam. It no longer counts on the response clock." };
+  return { ok: "Marked as spam.", next: "It no longer counts on the reply clock. If this was a mistake, reopen it from the Spam tab." };
 }
 
-export async function reopenLeadAction(_: FormState, form: FormData): Promise<FormState> {
+export async function reopenLeadAction(_: unknown, form: FormData): Promise<Result> {
   const user = await gate();
   const p = id.safeParse(f(form, "id"));
-  if (!p.success) return { error: "That lead couldn't be found." };
+  if (!p.success) return { error: "This enquiry couldn't be found. Go back to New enquiries and open it again." };
   const r = await moveStatus(p.data, ["closed", "spam"], (l) => (l.firstTouchAt ? "contacted" : "new"), user.id);
   if ("error" in r) return { error: r.error };
   await audit({
@@ -219,7 +233,10 @@ export async function reopenLeadAction(_: FormState, form: FormData): Promise<Fo
     ...(await requestMeta()),
   });
   refresh(p.data);
-  return { ok: `Reopened as ${STATUS_LABEL[r.to].toLowerCase()}.` };
+  return {
+    ok: `Reopened. It's back under “${STATUS_LABEL[r.to]}”.`,
+    next: r.to === "new" ? "The reply clock counts from when it first arrived, so reply soon." : "Carry on the conversation from where you left it.",
+  };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -263,22 +280,22 @@ const convertSchema = z
   });
 
 const FIELD_HELP: Record<string, string> = {
-  accountId: "Choose the existing account, or switch to creating a new prospect.",
-  accountName: "Give the new account a name (at least 2 characters).",
-  contactEmail: "The contact email isn't a valid address.",
-  contactPhone: "Phone numbers can only use digits, spaces and + ( ) - .",
-  title: "Give the deal a title (3–200 characters).",
-  value: "Value must be a number, 0 or more.",
-  fxRate: "FX rate must be a positive number (PKR per unit).",
-  ownerId: "Choose who owns the deal.",
-  nextStep: "Every deal needs a next step (3–300 characters).",
-  nextStepDue: "The next-step date isn't a real date.",
-  type: "Choose a deal type.",
-  line: "Choose a service line.",
-  product: "Choose a product from the list, or none.",
+  accountId: "In step 1, choose the existing client from the list, or pick “Add a new client”.",
+  accountName: "In step 1, give the new client a name (at least 2 characters).",
+  contactEmail: "In step 2, the person's email address doesn't look right.",
+  contactPhone: "In step 2, phone numbers can only use digits, spaces and + ( ) - .",
+  title: "In step 3, give the deal a short name (3 to 200 characters), e.g. “Web app pentest”.",
+  value: "In step 3, the value must be a number, 0 or more. 0 is fine if you don't know yet.",
+  fxRate: "In step 3, the exchange rate must be a positive number (how many rupees one unit is worth).",
+  ownerId: "In step 3, choose who will look after the deal.",
+  nextStep: "In step 4, write what happens next (3 to 300 characters), e.g. “Scoping call with Ahsan”.",
+  nextStepDue: "In step 4, the date isn't a real date. Pick one from the calendar.",
+  type: "In step 3, choose what kind of deal this is.",
+  line: "In step 3, choose which service this is for.",
+  product: "In step 3, choose a product from the list, or “None”.",
 };
 
-export async function convertLeadAction(_: FormState, form: FormData): Promise<FormState> {
+export async function convertLeadAction(_: unknown, form: FormData): Promise<Result> {
   const user = await gate();
   const p = convertSchema.safeParse({
     id: f(form, "id"),
@@ -308,11 +325,11 @@ export async function convertLeadAction(_: FormState, form: FormData): Promise<F
   });
   if (!p.success) {
     const key = String(p.error.issues[0]?.path[0] ?? "");
-    return { error: FIELD_HELP[key] ?? "Some fields need another look." };
+    return { error: FIELD_HELP[key] ?? "Some answers need another look. Check each step and try again." };
   }
   const v = p.data;
-  if (!(await isSeller(v.ownerId))) return { error: "Deals can only be owned by active sales people or admins." };
-  if (v.addContact && !v.contactName && !v.contactEmail) return { error: "Give the contact a name or an email, or untick “Add as a contact”." };
+  if (!(await sellerName(v.ownerId))) return { error: "In step 3, deals can only be looked after by active sales people or admins. Pick someone else." };
+  if (v.addContact && !v.contactName && !v.contactEmail) return { error: "In step 2, give the person a name or an email, or untick “Save this person”." };
 
   const db = await getDb();
   const type: DealType = v.type;
@@ -326,15 +343,15 @@ export async function convertLeadAction(_: FormState, form: FormData): Promise<F
         .where(eq(schema.leads.id, v.id))
         .for("update")
         .limit(1);
-      if (!lead) throw new Refusal("That lead no longer exists.");
-      if (!OPEN.includes(lead.status)) throw new Refusal(`This lead is ${STATUS_LABEL[lead.status].toLowerCase()} and can't be converted.`);
+      if (!lead) throw new Refusal("This enquiry no longer exists. Go back to New enquiries.");
+      if (!OPEN.includes(lead.status)) throw new Refusal(`This enquiry is now “${STATUS_LABEL[lead.status]}”, so it can't be turned into a deal. Reload its page to see why.`);
 
       // Account: the chosen one, or a new prospect (unless one with that name appeared meanwhile).
       let accountId: string;
       let accountCreated = false;
       if (v.accountMode === "existing") {
         const [a] = await tx.select({ id: schema.accounts.id }).from(schema.accounts).where(eq(schema.accounts.id, v.accountId)).limit(1);
-        if (!a) throw new Refusal("That account no longer exists. Choose “Create a new prospect”.");
+        if (!a) throw new Refusal("That client no longer exists. In step 1, choose “Add a new client” instead.");
         accountId = a.id;
       } else {
         const [dupe] = await tx
@@ -342,7 +359,7 @@ export async function convertLeadAction(_: FormState, form: FormData): Promise<F
           .from(schema.accounts)
           .where(sql`lower(${schema.accounts.name}) = lower(${v.accountName})`)
           .limit(1);
-        if (dupe) throw new Refusal(`An account called “${v.accountName}” already exists. Reload and choose it instead.`);
+        if (dupe) throw new Refusal(`A client called “${v.accountName}” already exists. In step 1, choose “Use a client we already have” and pick it.`);
         const [a] = await tx
           .insert(schema.accounts)
           .values({
@@ -421,7 +438,7 @@ export async function convertLeadAction(_: FormState, form: FormData): Promise<F
         .where(eq(schema.leads.id, v.id));
       // The lead's touches follow it onto the account and the deal.
       await tx.update(schema.touches).set({ accountId, dealId: deal.id }).where(eq(schema.touches.leadId, v.id));
-      await tx.insert(schema.touches).values({ accountId, dealId: deal.id, leadId: v.id, kind: "note", ball: null, note: "Converted from a website lead", at: now, userId: user.id });
+      await tx.insert(schema.touches).values({ accountId, dealId: deal.id, leadId: v.id, kind: "note", ball: null, note: "Turned into a deal from a website enquiry", at: now, userId: user.id });
       await tx.insert(schema.stageEvents).values([
         { entityType: "lead", entityId: v.id, accountId, fromStage: lead.status, toStage: "converted", at: now, byId: user.id },
         { entityType: "deal", entityId: deal.id, accountId, fromStage: null, toStage: firstStage, at: now, byId: user.id },
@@ -431,7 +448,7 @@ export async function convertLeadAction(_: FormState, form: FormData): Promise<F
   } catch (e) {
     if (e instanceof Refusal) return { error: e.message };
     if (typeof e === "object" && e && "code" in e && (e as { code?: string }).code === "23505") {
-      return { error: "Someone created a deal at the same moment. Press Convert again." };
+      return { error: "Someone created a deal at the same moment. Press “Create the deal” again." };
     }
     throw e;
   }
@@ -451,5 +468,6 @@ export async function convertLeadAction(_: FormState, form: FormData): Promise<F
   revalidatePath("/pipeline");
   revalidatePath("/accounts");
   revalidatePath(`/accounts/${out.accountId}`);
-  redirect(`/deals/${out.dealId}`);
+  // The deal page shows the toast for this key (see the flash map on /deals/[id]).
+  redirect(`/deals/${out.dealId}?flash=lead-converted`);
 }

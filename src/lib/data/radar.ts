@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, inArray, isNotNull, notInArray } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { PRODUCTS, type Line } from "@/lib/stages";
-import { daysFrom } from "@/lib/format";
+import { daysFrom, fmtDate } from "@/lib/format";
 import type { Role } from "@/lib/auth/rbac";
 import { addDaysIso, todayIso } from "@/app/(app)/deals/rules";
 import type { WheelKind } from "@/components/wagon-wheel";
@@ -20,7 +20,10 @@ export type RadarItem = {
   kind: WheelKind;
   accountId: string;
   account: string;
+  /** Stable reason, copied into a renewal deal (so it never says "in 21 days"). */
   reason: string;
+  /** The same reason as a plain sentence for today: "Licence ends in 21 days", "Their ISO 27001 audit is on 3 Feb". */
+  plain: string;
   /** Extra line; finding titles only for admins. */
   detail: string | null;
   due: string;
@@ -53,6 +56,7 @@ const COVER: Record<string, Line[] | "any"> = {
 
 const productIn = (s: string) => PRODUCTS.find((p) => s.toLowerCase().includes(p.toLowerCase())) ?? null;
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+const ends = (d: number) => (d < 0 ? `ended ${-d} day${d === -1 ? "" : "s"} ago` : d === 0 ? "ends today" : `ends in ${d} day${d === 1 ? "" : "s"}`);
 
 export async function getRadar(viewer: { role: Role }, horizon = 120): Promise<RadarItem[]> {
   const db = await getDb();
@@ -113,7 +117,10 @@ export async function getRadar(viewer: { role: Role }, horizon = 120): Promise<R
 
   const userName = new Map(users.map((u) => [u.id, u.name]));
   const acct = new Map(accounts.map((a) => [a.id, a]));
-  type Draft = Omit<RadarItem, "n" | "days" | "ownerName" | "openDeal" | "dueToOpen">;
+  type Draft = Omit<RadarItem, "n" | "days" | "ownerName" | "openDeal" | "dueToOpen" | "plain"> & {
+    /** Builds the plain sentence once the days left are known. */
+    say: (days: number) => string;
+  };
   const drafts: Draft[] = [];
 
   // Licence and SOC contract ends.
@@ -127,7 +134,8 @@ export async function getRadar(viewer: { role: Role }, horizon = 120): Promise<R
         kind: "licence",
         accountId: a.id,
         account: a.name,
-        reason: `${product ?? "Product"} licence expires`,
+        reason: `${product ?? "Product"} licence ends`,
+        say: (d) => `${product ?? "Product"} licence ${ends(d)}`,
         detail: c.title,
         due: c.contractEnd,
         line: "product",
@@ -142,6 +150,7 @@ export async function getRadar(viewer: { role: Role }, horizon = 120): Promise<R
         accountId: a.id,
         account: a.name,
         reason: "Managed SOC contract ends",
+        say: (d) => `Managed SOC (24/7 monitoring) contract ${ends(d)}`,
         detail: c.title,
         due: c.contractEnd,
         line: "soc",
@@ -161,7 +170,8 @@ export async function getRadar(viewer: { role: Role }, horizon = 120): Promise<R
       kind: "contract",
       accountId: a.id,
       account: a.name,
-      reason: "Account renewal date",
+      reason: "Contract renewal date",
+      say: (d) => `Contract renewal ${d < 0 ? `was due ${-d} day${d === -1 ? "" : "s"} ago` : d === 0 ? "is due today" : `is due in ${d} day${d === 1 ? "" : "s"}`}`,
       detail: null,
       due: a.renewalDate,
       line: "offensive",
@@ -191,7 +201,8 @@ export async function getRadar(viewer: { role: Role }, horizon = 120): Promise<R
       kind: "retest",
       accountId,
       account: a.name,
-      reason: `Last pentest ${months} months ago`,
+      reason: `Last security test ${months} months ago`,
+      say: () => `Last security test was ${months} months ago`,
       detail: null,
       due: addDaysIso(last, 365),
       line: "offensive",
@@ -210,6 +221,7 @@ export async function getRadar(viewer: { role: Role }, horizon = 120): Promise<R
       accountId: a.id,
       account: a.name,
       reason: `${a.nextAuditFramework ?? "Compliance"} audit`,
+      say: (d) => `Their ${a.nextAuditFramework ?? "compliance"} audit ${d < 0 ? "was" : "is"} on ${fmtDate(a.nextAuditDate)}`,
       detail: null,
       due: a.nextAuditDate,
       line: "grc",
@@ -233,13 +245,17 @@ export async function getRadar(viewer: { role: Role }, horizon = 120): Promise<R
       .map((f) => (f.deliveredAt ? addDaysIso(f.deliveredAt, f.retestWindowDays) : addDaysIso(f.reportedAt, 30)))
       .sort()[0];
     let reason: string;
+    let plainText: string;
     let detail: string | null = null;
     if (viewer.role === "sales") {
       // Sales never see findings: say that a follow-up is needed, nothing more.
       reason = "High-risk findings still open from the last test";
+      plainText = "Serious security problems from the last test are still open";
     } else {
       const parts = [crit ? `${crit} critical` : "", high ? `${high} high` : ""].filter(Boolean).join(" · ");
       reason = `${parts} open${failed ? ` (${plural(failed, "failed retest")})` : ""}`;
+      const words = [crit ? `${crit} critical` : "", high ? `${high} high-risk` : ""].filter(Boolean).join(" and ");
+      plainText = `${words} security problem${list.length === 1 ? "" : "s"} still open${failed ? `, ${failed} fix${failed === 1 ? "" : "es"} failed the re-check` : ""}`;
       if (viewer.role === "admin") detail = list.map((f) => `${f.code} ${f.title}`).join("; ");
     }
     drafts.push({
@@ -248,6 +264,7 @@ export async function getRadar(viewer: { role: Role }, horizon = 120): Promise<R
       accountId,
       account: a.name,
       reason,
+      say: () => plainText,
       detail,
       due,
       line: "offensive",
@@ -270,6 +287,7 @@ export async function getRadar(viewer: { role: Role }, horizon = 120): Promise<R
       accountId: a.id,
       account: a.name,
       reason: "Retest window closes",
+      say: (d) => `Free re-check window ${d === 0 ? "closes today" : `closes in ${d} day${d === 1 ? "" : "s"}`}`,
       detail: t.title,
       due: closes,
       line: "offensive",
@@ -280,7 +298,7 @@ export async function getRadar(viewer: { role: Role }, horizon = 120): Promise<R
   }
 
   const items = drafts
-    .map((x) => {
+    .map(({ say, ...x }) => {
       const days = daysFrom(x.due) ?? 0;
       const cover = COVER[x.key.slice(0, 3)];
       const deal = openDeals.find((d) => d.accountId === x.accountId && (cover === "any" || cover.includes(d.line))) ?? null;
@@ -289,6 +307,7 @@ export async function getRadar(viewer: { role: Role }, horizon = 120): Promise<R
       const window = x.kind === "audit" ? AUDIT_WINDOW : OPEN_WINDOW;
       return {
         ...x,
+        plain: say(days),
         n: 0,
         days,
         ownerName: ownerId ? userName.get(ownerId) ?? null : null,

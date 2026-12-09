@@ -47,7 +47,7 @@ export function daysFrom(d: string | Date | null | undefined, now = new Date()):
 export function dueLabel(d: string | Date | null | undefined): { text: string; tone: "overdue" | "today" | "" } {
   const n = daysFrom(d);
   if (n === null) return { text: "—", tone: "" };
-  if (n < 0) return { text: `Overdue ${-n} day${n === -1 ? "" : "s"}`, tone: "overdue" };
+  if (n < 0) return { text: `${-n} day${n === -1 ? "" : "s"} late`, tone: "overdue" };
   if (n === 0) return { text: "Today", tone: "today" };
   if (n === 1) return { text: "Tomorrow", tone: "" };
   if (n <= 14) return { text: fmtDay(d), tone: "" };

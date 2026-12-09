@@ -1,17 +1,19 @@
 import Link from "next/link";
+import { Illo } from "@/components/illustrations";
 
 export default function EngagementNotFound() {
   return (
     <div>
       <nav className="crumbs" aria-label="Breadcrumb">
-        <Link href="/engagements">Engagements</Link>
+        <Link href="/engagements">Projects</Link>
       </nav>
-      <div className="table-wrap">
-        <div className="empty">
-          <b>No engagement here</b>
-          <p style={{ marginBottom: 12 }}>The link is wrong or the engagement was removed.</p>
-          <Link className="btn dark" href="/engagements">
-            Back to engagements
+      <div className="panel">
+        <div className="empty-state">
+          <Illo name="empty" size={120} />
+          <b>We couldn&apos;t find that project</b>
+          <p>The link may be wrong, or the project was removed. Open it again from the Projects list.</p>
+          <Link className="btn primary" href="/engagements">
+            Back to Projects
           </Link>
         </div>
       </div>

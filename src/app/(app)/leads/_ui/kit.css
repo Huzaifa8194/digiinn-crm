@@ -1,23 +1,70 @@
-/* Shared by Lead inbox, Today and Accounts: response clock, kind/status marks, forms in panels, sheets. */
+/* Shared by New enquiries, Today and Clients: reply clock, avatars, badges, forms in panels, sheets. */
 
-/* ---------- Response clock ---------- */
+/* ---------- Reply clock: a coloured badge with words ---------- */
+.rclock {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 3px 11px 3px 8px; border-radius: 999px; border: 1px solid;
+  font: 700 13px/1.2 var(--f-label); letter-spacing: 0.01em; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.rclock svg { flex: none; }
+.rclock.wait { background: var(--amber-tint); border-color: #f2cf8c; color: #7a4f00; }
+.rclock.late { background: #ffe2b0; border-color: var(--amber); color: #5e3b00; }
+.rclock.overdue { background: var(--red); border-color: var(--red); color: #fff; }
+.rclock.replied { background: var(--ok-tint); border-color: #a9dcbb; color: #0b6a39; }
+.rclock.replied-late, .rclock.stopped { background: var(--paper-2); border-color: var(--rule); color: var(--mute); }
+.rclock.hero { gap: 12px; padding: 14px 18px 14px 14px; border-radius: 12px; white-space: normal; align-items: center; }
+.rclock.hero b { display: block; font: 700 26px/1.1 var(--f-label); letter-spacing: -0.01em; }
+.rclock.hero small { display: block; font: 500 13.5px/1.35 var(--f-ui); margin-top: 3px; opacity: 0.9; }
+.rclock.hero.overdue small { opacity: 1; }
+
+/* Old clock bits still used for "time left" figures */
 .clock { display: inline-flex; align-items: baseline; gap: 8px; flex-wrap: wrap; white-space: nowrap; }
 .clock .clock-v { font-size: 24px; line-height: 1; color: var(--ink); }
-.clock.lg .clock-v { font-size: 44px; letter-spacing: -0.01em; }
 .clock .clock-s { font: 500 11.5px var(--f-label); color: var(--mute); letter-spacing: 0.04em; }
-.clock .tag { align-self: center; }
-.clock.running.sla-overdue .clock-v { color: var(--red-ink); }
-.clock.answered .clock-v { font-size: 18px; color: var(--mute); }
-.clock.lg.answered .clock-v { font-size: 30px; }
-.clock.stopped .clock-v { color: var(--mute-2); }
 .tag.overdue { background: var(--red); color: #fff; }
 
-/* Kind of website lead: a filled square for demo, outlined for partner, plain for inquiry. */
+/* ---------- People and companies ---------- */
+.monogram {
+  display: inline-grid; place-items: center; flex: none; border-radius: 10px; font-family: var(--f-label); font-weight: 700; letter-spacing: 0.02em;
+  box-shadow: inset 0 -2px 0 rgb(0 0 0 / 0.14);
+}
+.avatar {
+  display: inline-grid; place-items: center; flex: none; border-radius: 50%; font-family: var(--f-label); font-weight: 700; line-height: 1;
+  box-shadow: 0 0 0 2px var(--paper);
+}
+.avatar.nobody { background: var(--paper-2); color: var(--mute-2); border: 1.5px dashed #aab4ab; box-shadow: none; font-size: 12px; }
+
+/* Kind of enquiry: an icon tile, colour plus a word next to it */
+.kind-ico { display: inline-grid; place-items: center; flex: none; border-radius: 10px; }
+.kind-ico.inquiry { background: #e7effc; color: var(--l-grc); }
+.kind-ico.demo { background: var(--gold-tint); color: var(--gold-shadow); border: 1px solid #f5df9a; }
+.kind-ico.partner { background: var(--ok-tint); color: var(--green); }
+
+/* Health: a face and a word */
+.hbadge { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px 0 6px; border-radius: 999px; border: 1px solid; font: 700 12.5px var(--f-label); white-space: nowrap; }
+.hbadge.green { background: var(--ok-tint); border-color: #a9dcbb; color: #0b6a39; }
+.hbadge.amber { background: var(--amber-tint); border-color: #f2cf8c; color: #7a4f00; }
+.hbadge.red { background: var(--red-tint); border-color: #f3b4bd; color: var(--red-ink); }
+.hbadge.big { height: 36px; padding: 0 14px 0 8px; font-size: 15px; gap: 7px; }
+
+/* Type of company */
+.type-badge { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; font: 700 12px var(--f-label); letter-spacing: 0.02em; white-space: nowrap; border: 1px solid; }
+.type-badge.client { background: var(--green); border-color: var(--green); color: #fff; }
+.type-badge.prospect { background: var(--paper); border-color: #9cc7aa; border-style: dashed; color: var(--green); }
+.type-badge.partner { background: var(--gold-tint); border-color: var(--gold-deep); color: #6b5000; }
+
+.renew { font: 600 13px var(--f-label); white-space: nowrap; }
+.renew.past { color: var(--red-ink); }
+.renew.soon { color: #7a4f00; }
+.renew.none { color: var(--mute-2); font-weight: 500; }
+
+/* Due badge with words */
+.due-badge { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; font: 700 12px var(--f-label); white-space: nowrap; border: 1px solid; }
+.due-badge.overdue { background: var(--red); border-color: var(--red); color: #fff; }
+.due-badge.today { background: var(--gold); border-color: var(--gold-deep); color: var(--black); }
+.due-badge.later { background: var(--paper-2); border-color: var(--rule); color: var(--ink); }
+
+/* Kind of enquiry, text-mark version (kept for tables) */
 .kind { display: inline-flex; align-items: center; gap: 6px; font: 600 12.5px var(--f-label); white-space: nowrap; }
-.kind::before { content: ""; width: 9px; height: 9px; flex: none; border: 1.5px solid var(--ink); }
-.kind.demo::before { background: var(--gold); border-color: var(--gold-shadow); }
-.kind.partner::before { background: var(--green); border-color: var(--green); border-radius: 50%; }
-.kind.inquiry::before { background: transparent; }
 
 /* ---------- Forms inside panels and sheets ---------- */
 .form-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -27,11 +74,22 @@
 .form-sec > h3 { font: 700 14px var(--f-label); letter-spacing: 0.04em; text-transform: uppercase; margin-bottom: 10px; }
 .checks { display: flex; flex-wrap: wrap; gap: 8px 18px; }
 .hint-line { font-size: 12.5px; color: var(--mute); }
-.radio-card { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--rule); border-radius: var(--r); background: var(--paper); cursor: pointer; transition: border-color 150ms ease, background-color 150ms ease; }
+.field .next-hint { margin-top: 0; font-size: 12px; }
+fieldset.field { border: 0; padding: 0; margin: 0; min-width: 0; }
+.radio-card { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); cursor: pointer; transition: border-color 150ms ease, background-color 150ms ease; }
 .radio-card input { margin-top: 3px; accent-color: var(--green); width: 16px; height: 16px; flex: none; }
 .radio-card:has(input:checked) { border-color: var(--ink); background: var(--gold-tint); }
+.radio-card:has(input:focus-visible) { outline: 2px solid var(--gold); outline-offset: 1px; }
 .radio-card b { display: block; font-weight: 600; }
 .radio-card small { display: block; color: var(--mute); font-size: 12px; }
+
+/* Pills you pick from (radio/checkbox styled as chips; the real input stays visible) */
+.pick-row { display: flex; flex-wrap: wrap; gap: 6px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.pick-row legend { margin-bottom: 6px; padding: 0; }
+.pick { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px 0 9px; border: 1px solid var(--rule); border-radius: 999px; background: var(--paper); font: 600 13px var(--f-ui); cursor: pointer; transition: border-color 150ms ease, background-color 150ms ease; }
+.pick input { accent-color: var(--green); margin: 0; }
+.pick:has(input:checked) { border-color: var(--ink); background: var(--gold-tint); }
+.pick:has(input:focus-visible) { outline: 2px solid var(--gold); outline-offset: 1px; }
 
 /* ---------- Sheet (dialog) ---------- */
 dialog.sheet .sheet-h { display: flex; align-items: center; gap: 8px; padding: 0 8px 0 16px; min-height: 48px; background: var(--black); color: #fff; }
@@ -39,8 +97,17 @@ dialog.sheet .sheet-h h2 { font: 700 15px var(--f-label); letter-spacing: 0.05em
 dialog.sheet .sheet-h .icon-btn { margin-left: auto; color: #fff; }
 @media (hover: hover) and (pointer: fine) { dialog.sheet .sheet-h .icon-btn:hover { background: var(--black-2); border-color: var(--black-rule); } }
 dialog.sheet .sheet-b { padding: 16px; max-height: calc(100dvh - 120px); overflow-y: auto; }
-.sheet-intro { margin-bottom: 12px; }
+.sheet-intro { margin-bottom: 12px; font-size: 13.5px; color: #2f3a33; line-height: 1.45; }
 .sheet-form { display: flex; flex-direction: column; gap: 12px; }
+
+/* ---------- Section headings with an icon ---------- */
+.panel-h .ph-ico { display: inline-grid; place-items: center; color: var(--gold); }
+.panel-h.light .ph-ico, .panel-h.light svg { color: var(--green); }
+.panel-h .term-btn { text-decoration-color: var(--gold); }
+.panel-h .term-btn svg { color: var(--gold); }
+.panel-foot { padding: 9px 12px; border-top: 1px solid var(--rule-2); font-size: 12.5px; color: var(--mute); background: var(--paper-2); position: relative; }
+.sec-title { display: flex; align-items: center; gap: 7px; font: 700 15px var(--f-label); margin-bottom: 8px; }
+.sec-title svg { color: var(--green); }
 
 /* ---------- Small shared bits ---------- */
 .pre { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; font-size: 14.5px; }
@@ -57,3 +124,5 @@ dialog.sheet .sheet-b { padding: 16px; max-height: calc(100dvh - 120px); overflo
 .big-stat .v small { font-size: 18px; color: var(--mute); margin-left: 3px; font-weight: 500; }
 .link { color: var(--green); font-weight: 600; text-underline-offset: 3px; }
 @media (hover: hover) and (pointer: fine) { .link:hover { text-decoration: underline; } }
+.tab-hint { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--mute); margin: -4px 0 12px; }
+.tab-hint svg { color: var(--green); flex: none; }

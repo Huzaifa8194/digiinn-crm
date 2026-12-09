@@ -1,4 +1,4 @@
-/* The Wire — floodlit scoreboard field, pitch stripes, a lit handover gate, ember dimming. */
+/* Big picture (The Wire) — floodlit scoreboard field, pitch stripes, a lit handover gate, ember dimming. */
 
 .wire {
   --wire-ink: #dfe6e1;
@@ -245,7 +245,7 @@
   border-top: 1px solid var(--black-rule);
   background: linear-gradient(180deg, rgb(255 255 255 / 0.025), transparent);
 }
-.wire-play { min-width: 96px; flex: none; }
+.wire-play { flex: none; }
 .wire-range { flex: 1; min-width: 0; }
 .wire-range input {
   -webkit-appearance: none;
@@ -299,32 +299,64 @@
 .wire-day b { font: 600 22px/1 var(--f-num); color: var(--gold); white-space: nowrap; }
 .wire-day span { font: 500 11px var(--f-label); color: var(--black-mute); margin-top: 3px; }
 
-/* ---------- Legend ---------- */
+/* ---------- Legend: how to read the picture ---------- */
 .wire-legend {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 18px;
+  padding: 14px 18px 16px;
+  border-top: 1px solid var(--black-rule);
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.03), transparent 70%);
+  color: var(--wire-ink);
+}
+.wl-item { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+.wl-art { flex: none; padding: 4px; border-radius: 8px; background: rgb(255 255 255 / 0.04); box-sizing: content-box; overflow: visible; }
+.wl-item p { font: 400 13px/1.45 var(--f-ui); color: var(--wire-soft); }
+.wl-item b { color: #fff; font: 700 13.5px var(--f-label); letter-spacing: 0.01em; }
+.wl-item .term-btn { color: var(--gold); text-decoration-color: var(--gold); }
+.wl-item .term-btn svg { color: var(--gold); }
+.wl-colours ul { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 4px; }
+.wl-colours li { display: inline-flex; align-items: center; gap: 6px; font: 600 12px var(--f-label); color: var(--wire-ink); }
+.wl-colours li::before { content: ""; width: 14px; height: 4px; border-radius: 2px; background: var(--c); box-shadow: 0 0 6px var(--c); }
+.wl-tiny { font: 600 8.5px var(--f-label); fill: var(--black-mute); letter-spacing: 0.04em; }
+.wl-gate { filter: drop-shadow(0 0 4px rgb(255 198 41 / 0.8)); }
+.wl-tip {
+  grid-column: 1 / -1;
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px 22px;
-  padding: 4px 18px 14px;
-  font: 500 12px var(--f-label);
-  color: var(--wire-soft);
+  align-items: center;
+  gap: 8px;
+  font: 500 12.5px var(--f-ui);
+  color: var(--black-mute);
 }
-.wire-legend span { display: inline-flex; align-items: center; gap: 8px; }
-.wire-legend i { display: inline-block; flex: none; }
-.wire-lg-thick { width: 36px; height: 12px; background: var(--wire-ink); clip-path: polygon(0 42%, 100% 0, 100% 100%, 0 58%); }
-.wire-lg-ramp {
-  width: 72px;
-  height: 6px;
-  border-radius: 3px;
-  background: linear-gradient(90deg, var(--l-soc) 0 22%, color-mix(in oklab, var(--l-soc) 55%, var(--black)) 48%, var(--red) 70%, #7a1f12);
-}
-.wire-lg-gate { width: 4px; height: 16px; background: var(--gold); box-shadow: 0 0 10px 2px rgb(255 198 41 / 0.55); }
+.wl-tip svg { color: var(--gold); flex: none; }
 
-.wire-blank { padding: 24px; }
-.wire-blank .empty { color: var(--wire-soft); }
-.wire-blank .empty b { color: #fff; }
-.wire-blank .empty a { color: var(--gold); text-decoration: underline; text-underline-offset: 3px; }
+/* Slider label, step numbers */
+.wire-range-label { display: block; font: 600 12.5px var(--f-label); letter-spacing: 0.02em; color: #fff; margin-bottom: 2px; }
+.wire-stages span em {
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.08);
+  color: var(--wire-ink);
+  font: 700 10px var(--f-num);
+  font-style: normal;
+  letter-spacing: 0;
+  vertical-align: 1px;
+}
+.wire-stages > div.after-gate span em { background: var(--gold); color: var(--black); }
+.wire-stages > div { cursor: help; }
+.wire-play { min-width: 168px; }
+
+.wire-blank { padding: 18px; }
+.wire-blank .empty-state { color: var(--wire-soft); }
+.wire-blank .empty-state b { color: #fff; }
+.wire-none svg { opacity: 0.95; }
 
 @media (max-width: 1100px) {
+  .wire-legend { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .wire-figs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .wire-figs > div:nth-child(3n) { border-right: 0; }
   .wire-figs > div:nth-child(-n + 3) { border-bottom: 1px solid var(--black-rule); }
@@ -339,7 +371,7 @@
   .wire-scrub { flex-wrap: wrap; padding: 12px; gap: 10px 12px; }
   .wire-range { order: 3; flex-basis: 100%; }
   .wire-day { margin-left: auto; }
-  .wire-legend { padding: 4px 12px 12px; }
+  .wire-legend { padding: 12px; grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 480px) {
   .wire-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); }

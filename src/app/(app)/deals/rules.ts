@@ -11,44 +11,47 @@ export type Currency = (typeof CURRENCIES)[number];
 /** PKR per unit. Editable on every deal and proposal; frozen once saved. */
 export const FX_DEFAULT: Record<Currency, number> = { PKR: 1, USD: 280.5, AED: 76.35, SAR: 74.75 };
 
-export const DEAL_TYPES: { value: DealType; label: string; tab: string }[] = [
-  { value: "service", label: "Service", tab: "Services" },
-  { value: "tender", label: "Tender", tab: "Tenders" },
-  { value: "product", label: "Product", tab: "Products" },
-  { value: "partner", label: "Partner-registered", tab: "Partner" },
+export const DEAL_TYPES: { value: DealType; label: string; tab: string; plain: string }[] = [
+  { value: "service", label: "Service", tab: "Services", plain: "Work our team does, e.g. a security test or an audit." },
+  { value: "tender", label: "Tender", tab: "Tenders", plain: "A public bid with fixed dates and paperwork." },
+  { value: "product", label: "Product", tab: "Products", plain: "A licence for one of our products, e.g. ShadowAD." },
+  { value: "partner", label: "Partner-registered", tab: "Partner", plain: "A partner company found it and sells through us." },
 ];
 
+/** Confidence: how sure the owner is that the client will sign. DB values stay commit / best / pipeline. */
 export const CALLS = [
-  { value: "commit", label: "Commit" },
-  { value: "best", label: "Best case" },
-  { value: "pipeline", label: "Pipeline" },
+  { value: "commit", label: "Sure", plain: "I expect them to sign this quarter." },
+  { value: "best", label: "Likely", plain: "Good chance, but not certain yet." },
+  { value: "pipeline", label: "Early", plain: "Still early: first conversations." },
 ] as const;
 export type Call = (typeof CALLS)[number]["value"];
 
+/** Why they're buying. */
 export const TRIGGER_KINDS = [
-  { value: "compliance", label: "Compliance" },
-  { value: "incident", label: "Incident" },
-  { value: "mandate", label: "Mandate" },
-  { value: "tender", label: "Tender" },
-  { value: "renewal", label: "Renewal" },
-  { value: "other", label: "Other" },
+  { value: "compliance", label: "A rule they must meet" },
+  { value: "incident", label: "They were attacked" },
+  { value: "mandate", label: "Their boss or regulator asked" },
+  { value: "tender", label: "A public tender" },
+  { value: "renewal", label: "Something is ending" },
+  { value: "other", label: "Other reason" },
 ] as const;
 export type TriggerKind = (typeof TRIGGER_KINDS)[number]["value"];
 export const triggerLabel = (k: string | null | undefined) => TRIGGER_KINDS.find((t) => t.value === k)?.label ?? "—";
 
+/** Kinds of contact, in the order the "Log a contact" buttons show them. */
 export const TOUCH_KINDS = [
   { value: "email", label: "Email" },
   { value: "call", label: "Call" },
   { value: "meeting", label: "Meeting" },
-  { value: "proposal", label: "Proposal sent" },
-  { value: "po", label: "PO / acceptance" },
   { value: "no_reply", label: "No reply" },
+  { value: "po", label: "Signed" },
+  { value: "proposal", label: "Price sent" },
   { value: "note", label: "Note" },
 ] as const;
 export type TouchKind = (typeof TOUCH_KINDS)[number]["value"] | "stage";
-export const touchLabel = (k: string) => TOUCH_KINDS.find((t) => t.value === k)?.label ?? (k === "stage" ? "Stage change" : "Touch");
+export const touchLabel = (k: string) => TOUCH_KINDS.find((t) => t.value === k)?.label ?? (k === "stage" ? "Step changed" : "Contact");
 
-/** The ball each kind usually scores, as the default in the Log a touch form. */
+/** The ball each kind usually scores, as the default in the Log a contact form. */
 export const DEFAULT_BALL: Record<string, "." | "1" | "2" | "4" | "6" | "W"> = {
   email: "1",
   call: "1",
@@ -58,6 +61,43 @@ export const DEFAULT_BALL: Record<string, "." | "1" | "2" | "4" | "6" | "W"> = {
   no_reply: ".",
   note: "1",
 };
+
+/**
+ * Plain words for every step of every deal type: what it means, and the usual next move.
+ * Used by the deal page stepper, the board and the "what happens next" toasts.
+ */
+export const STEP_GUIDE: Record<string, { means: string; next: string }> = {
+  // Services
+  Signal: { means: "We've heard they may need something.", next: "book a first call to find out what they need." },
+  Qualified: { means: "They have a real need, a budget and someone who decides.", next: "book a call to learn exactly what they want done." },
+  "Scoping call": { means: "We're talking through what they want done.", next: "size the work: how many days, and what's included." },
+  "Scope sized": { means: "We know how big the job is.", next: "send the client a proposal with the price." },
+  "Proposal sent": { means: "The client has our price.", next: "agree a follow-up date with the client." },
+  Procurement: { means: "Their purchasing team is processing the order.", next: "chase the purchase order (PO)." },
+  Won: { means: "The client said yes.", next: "fill in the handover form so Delivery can start." },
+  // Tenders
+  Spotted: { means: "We found a public tender that fits us.", next: "decide whether it's worth bidding." },
+  "Bid / no-bid": { means: "We're deciding whether to bid.", next: "go to the buyer's pre-bid meeting." },
+  "Pre-bid": { means: "Questions are being asked at the buyer's pre-bid meeting.", next: "prepare the bid and submit it before the deadline." },
+  Submitted: { means: "Our bid is in.", next: "wait for the technical scoring and answer any questions." },
+  "Technical evaluation": { means: "The buyer is scoring the technical part of the bids.", next: "be ready to present or clarify." },
+  "Financial opened": { means: "The buyer has opened and compared the prices.", next: "chase the award letter." },
+  // Products
+  "Demo done": { means: "We showed them the product.", next: "agree a trial (proof of concept) and what it must prove." },
+  "POC agreed": { means: "They agreed to a trial and what it must prove.", next: "start the trial." },
+  "POC running": { means: "They're trying the product.", next: "check the trial's success points with them." },
+  "POC passed": { means: "The trial proved what it needed to.", next: "send the quote." },
+  Quote: { means: "They have our price.", next: "chase the purchase order (PO)." },
+  // Partner-registered
+  Registered: { means: "A partner registered this deal with us.", next: "get the registration approved." },
+  Approved: { means: "The partner's registration is approved.", next: "book a joint demo or trial with the partner." },
+  "Joint demo / POC": { means: "We're showing or trialling it together with the partner.", next: "help the partner prepare their quote." },
+  "Partner quotes": { means: "The partner has sent their price to the client.", next: "chase the partner's purchase order." },
+  "Partner PO": { means: "The partner sent us a purchase order.", next: "mark the deal as Won and fill in the handover form." },
+  Lost: { means: "The client said no, or the chance went away.", next: "nothing. Move it back to a step if it comes alive again." },
+};
+export const stepMeans = (stage: string) => STEP_GUIDE[stage]?.means ?? "";
+export const stepNext = (stage: string) => STEP_GUIDE[stage]?.next ?? "update the next step so the team knows what to do.";
 
 /** Above this, a proposal discount waits as a draft until an admin approves it. */
 export const DISCOUNT_LIMIT = 15;
@@ -81,12 +121,12 @@ export type PacketCheck = { key: string; label: string; done: boolean };
 export function packetChecks(p: Packet): PacketCheck[] {
   const has = (v: string | undefined) => !!v && v.trim().length > 0;
   return [
-    { key: "sowRef", label: "SOW / PO reference", done: has(p.sowRef) },
-    { key: "contractedStart", label: "Contracted start date", done: has(p.contractedStart) },
-    { key: "scopeSummary", label: "Scope summary", done: has(p.scopeSummary) },
-    { key: "authSigner", label: "Authorisation signer", done: has(p.authSigner) },
-    { key: "complianceDriver", label: "Compliance driver (or “none”)", done: has(p.complianceDriver) },
-    { key: "salesPromises", label: "What sales promised, or confirmed nothing", done: has(p.salesPromises) || p.promisesConfirmed === true },
+    { key: "scopeSummary", label: "What we're doing (scope)", done: has(p.scopeSummary) },
+    { key: "complianceDriver", label: "Rule or standard behind it (or “none”)", done: has(p.complianceDriver) },
+    { key: "sowRef", label: "Contract or PO number", done: has(p.sowRef) },
+    { key: "contractedStart", label: "Agreed start date", done: has(p.contractedStart) },
+    { key: "authSigner", label: "Who at the client approves testing", done: has(p.authSigner) },
+    { key: "salesPromises", label: "Extra promises, or “nothing extra”", done: has(p.salesPromises) || p.promisesConfirmed === true },
   ];
 }
 

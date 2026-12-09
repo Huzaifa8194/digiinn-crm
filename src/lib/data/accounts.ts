@@ -6,23 +6,58 @@ import type { Role } from "@/lib/auth/rbac";
 import { can } from "@/lib/auth/rbac";
 import { THREAD, dealThread, engThread, type Ball, type DealType, type EngType, type ThreadStage } from "@/lib/stages";
 import { toPkr } from "@/lib/format";
-import { likeTerm, TOUCH_LABEL } from "./leads";
+import { likeTerm, STATUS_LABEL, TOUCH_LABEL, type LeadStatus } from "./leads";
 
 export type Viewer = { id: string; role: Role };
 export type AccountKind = "client" | "prospect" | "partner";
 export const ACCOUNT_KINDS: AccountKind[] = ["client", "prospect", "partner"];
 export const KIND_NAME: Record<AccountKind, string> = { client: "Client", prospect: "Prospect", partner: "Partner" };
+export const KIND_TITLE: Record<AccountKind, string> = {
+  client: "Client: a company we've done paid work for.",
+  prospect: "Prospect: a company that might buy from us, with no signed work yet.",
+  partner: "Partner: a company that sells or recommends our work to others.",
+};
 
 export const CONTACT_ROLES = ["technical", "emergency", "report_recipient", "approver", "auth_signer", "procurement", "ciso"] as const;
 export type ContactRole = (typeof CONTACT_ROLES)[number];
+/** Plain names for what a person at the client does for us. */
 export const ROLE_LABEL: Record<ContactRole, string> = {
   technical: "Technical",
-  emergency: "24/7 emergency",
-  report_recipient: "Report recipient",
-  approver: "Approver",
-  auth_signer: "Authorisation signer",
-  procurement: "Procurement",
-  ciso: "CISO",
+  emergency: "Emergency 24/7",
+  report_recipient: "Gets reports",
+  approver: "Approves",
+  auth_signer: "Signs permission",
+  procurement: "Buying",
+  ciso: "Security head",
+};
+export const ROLE_HINT: Record<ContactRole, string> = {
+  technical: "Our testers' day-to-day technical contact.",
+  emergency: "Who we call, day or night, if testing causes a problem.",
+  report_recipient: "Receives the final report. Reports are confidential, so keep this list short.",
+  approver: "Approves proposals, scope or changes on the client's side.",
+  auth_signer: "Signs the written permission that makes security testing legal. No signature, no testing.",
+  procurement: "Handles purchase orders, invoices and contracts.",
+  ciso: "The client's head of information security (CISO).",
+};
+
+/** Health in words: how the client feels about working with us. Colour is never shown alone. */
+export const HEALTH_WORD = { green: "Happy", amber: "Needs attention", red: "Unhappy" } as const;
+export const HEALTH_HINT = {
+  green: "No worries: the client is happy and things are on track.",
+  amber: "Something is slipping (a late reply, a complaint, a delayed payment). Keep an eye on it.",
+  red: "The client is upset or might leave. Act now and tell the account manager.",
+} as const;
+
+/** The client's journey, in plain words, for the "Where this client is" stepper. */
+export const THREAD_PLAIN: Record<ThreadStage, string> = {
+  signal: "First contact",
+  qualify: "Checking fit",
+  scope: "Proposal",
+  won: "Signed",
+  engage: "Work underway",
+  report: "Report sent",
+  retest: "Re-check",
+  renew: "Renewal",
 };
 
 const CLOSED = ["Won", "Lost"];
@@ -270,8 +305,8 @@ export async function getAccountDetail(viewer: Viewer, id: string) {
     const idx = THREAD.indexOf(t);
     if (!furthest || idx > furthest.idx) furthest = { idx, label };
   };
-  for (const d of deals) if (d.stage !== "Lost") consider(dealThread(d.type as DealType, d.stage), `${d.ref} · ${d.stage}`);
-  for (const e of engagements) consider(engThread(e.type as EngType, e.state), `${e.ref} · ${e.state}`);
+  for (const d of deals) if (d.stage !== "Lost") consider(dealThread(d.type as DealType, d.stage), `deal ${d.ref} “${d.title}” is at “${d.stage}”`);
+  for (const e of engagements) consider(engThread(e.type as EngType, e.state), `project ${e.ref} “${e.title}” is at “${e.state}”`);
 
   return {
     account: acc.a,
@@ -329,7 +364,14 @@ async function accountActivity(
       at: e.at,
       kind: "stage" as const,
       ball: null,
-      title: e.type === "lead" ? `Website lead ${e.to}` : e.from ? `${e.from} → ${e.to}` : `Opened at ${e.to}`,
+      title:
+        e.type === "lead"
+          ? `Website enquiry: ${STATUS_LABEL[e.to as LeadStatus] ?? e.to}`
+          : e.type === "account"
+            ? `Changed from ${e.from ?? "new"} to ${e.to}`
+            : e.from
+              ? `Moved from “${e.from}” to “${e.to}”`
+              : `Started at “${e.to}”`,
       ref: refs.get(e.entityId) ?? null,
       note: "",
       by: e.by,

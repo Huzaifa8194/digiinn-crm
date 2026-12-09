@@ -8,6 +8,8 @@ import { getChase } from "@/lib/data/scoreboard";
 import { initials } from "@/lib/format";
 import { Shell, type NavItem } from "@/components/shell";
 import { ScoreStrip } from "@/components/score-strip";
+import { FeedbackToaster } from "@/components/feedback";
+import { WelcomeTour } from "@/components/welcome-tour";
 
 export const dynamic = "force-dynamic";
 
@@ -46,16 +48,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   ]);
 
   const nav: NavItem[] = [
-    { href: "/today", label: "Today", icon: "today" as const },
-    can(user.role, "leads") && { href: "/leads", label: "Lead inbox", icon: "inbox" as const, count: newLeads },
-    { href: "/pipeline", label: "Pipeline", icon: "pipeline" as const, count: pending, alert: pending > 0 },
-    { href: "/accounts", label: "Accounts", icon: "accounts" as const },
-    { href: "/engagements", label: "Engagements", icon: "engagements" as const },
-    { href: "/radar", label: "Renewal radar", icon: "radar" as const },
-    can(user.role, "bench") && { href: "/bench", label: "Bench", icon: "bench" as const },
-    { href: "/wire", label: "The Wire", icon: "wire" as const },
-    can(user.role, "watchtower") && { href: "/watchtower", label: "Watchtower", icon: "watchtower" as const, admin: true },
-    can(user.role, "users") && { href: "/users", label: "People & access", icon: "users" as const, admin: true },
+    { href: "/today", label: "Today", hint: "Your to-do list: what's late, what's due today", icon: "today" as const },
+    can(user.role, "leads") && { href: "/leads", label: "New enquiries", hint: "People who contacted us through the website", icon: "inbox" as const, count: newLeads },
+    { href: "/pipeline", label: "Deals", hint: "Work we're trying to sell, step by step", icon: "pipeline" as const, count: pending, alert: pending > 0 },
+    { href: "/accounts", label: "Clients", hint: "Every company we work with or talk to", icon: "accounts" as const },
+    { href: "/engagements", label: "Projects", hint: "Work we're doing for clients after they sign", icon: "engagements" as const },
+    { href: "/radar", label: "Renewals", hint: "Clients whose contract, licence or audit is coming up", icon: "radar" as const },
+    can(user.role, "bench") && { href: "/bench", label: "Team schedule", hint: "Who is busy or free over the next 8 weeks", icon: "bench" as const },
+    { href: "/wire", label: "Big picture", hint: "Every client on one screen, from first contact to renewal", icon: "wire" as const },
+    can(user.role, "watchtower") && { href: "/watchtower", label: "Security log", hint: "Sign-ins, exports and everything sensitive that happened", icon: "watchtower" as const, admin: true },
+    can(user.role, "users") && { href: "/users", label: "People & access", hint: "Add staff, change roles, reset access", icon: "users" as const, admin: true },
   ].filter(Boolean) as NavItem[];
 
   const liveBar = live.length ? (
@@ -64,10 +66,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         LIVE
       </span>
       <span>
-        <b>TESTING IN PROGRESS</b> · {live.map((l) => `${l.account} — ${l.title}`).join(" · ")}
+        <b>SECURITY TESTING IS RUNNING NOW</b> · {live.map((l) => `${l.account} — ${l.title}`).join(" · ")}
       </span>
       {live[0].stopPhone ? (
-        <a href={`tel:${live[0].stopPhone.replace(/\s+/g, "")}`}>Stop contact: {live[0].stopName}</a>
+        <a href={`tel:${live[0].stopPhone.replace(/\s+/g, "")}`}>Emergency stop: call {live[0].stopName}</a>
       ) : (
         <Link href={`/engagements/${live[0].id}`}>Open {live[0].ref}</Link>
       )}
@@ -86,6 +88,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       liveBar={liveBar}
     >
       {children}
+      <FeedbackToaster />
+      <WelcomeTour name={user.name.split(" ")[0]} role={user.role} />
     </Shell>
   );
 }

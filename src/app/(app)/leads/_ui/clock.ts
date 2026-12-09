@@ -123,3 +123,21 @@ const isoFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi", year
 export function karachiDate(d: Date | number, addDays = 0): string {
   return isoFmt.format(new Date(+d + addDays * DAY));
 }
+
+/** The reply clock in plain words: a tone for colour and a sentence that says what to do. */
+export type ClockTone = "wait" | "late" | "overdue" | "replied" | "replied-late" | "stopped";
+export function clockWords(c: ClockState): { tone: ClockTone; text: string; hint: string } {
+  if (c.kind === "stopped") return { tone: "stopped", text: "Clock stopped", hint: "Closed without a reply, so the clock no longer counts." };
+  const t = fmtClock(c.ms);
+  if (c.kind === "answered") {
+    return c.sla === "ok"
+      ? { tone: "replied", text: `Replied in ${t}`, hint: "Answered within 4 working hours. Well done." }
+      : { tone: "replied-late", text: `Replied in ${t} (late)`, hint: "Answered, but after the 4-working-hour target." };
+  }
+  if (c.sla === "overdue") return { tone: "overdue", text: `Waiting ${t} — reply now`, hint: "Over a full working day without a reply. Reply now." };
+  if (c.sla === "late") return { tone: "late", text: `Waiting ${t} — reply today`, hint: "Past the 4-working-hour target. Reply today." };
+  return { tone: "wait", text: `Waiting ${t}`, hint: "Reply within 4 working hours to be on time." };
+}
+
+export const CLOCK_EXPLAINER =
+  "The reply clock counts working hours since the enquiry arrived (Pakistan Mon–Sat 9–6; Gulf countries Mon–Fri 9–6 local). Under 4 hours is on time; over a working day is late. It stops when someone logs the first reply.";

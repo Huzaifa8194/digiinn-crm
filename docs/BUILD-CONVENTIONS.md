@@ -1,5 +1,7 @@
 # Build conventions (read before writing any screen)
 
+> Also binding: [NEWCOMER-UX.md](NEWCOMER-UX.md) — plain words, a page guide on every screen, illustrations, confirm-before-risky, a toast after every action.
+
 Digiinn360 CRM. Next.js 16 App Router + TypeScript, Drizzle ORM on Postgres (PGlite locally, Neon on Vercel). Visual world: **The Scorecard** (Pakistan cricket broadcast graphics). Read first: `PRODUCT.md`, `docs/FEATURES.md`, `.impeccable/surfaces/src-app.md` (direction contract), `src/app/globals.css` (the whole design system), `src/db/schema.ts`, `src/lib/stages.ts`.
 
 ## Next.js 16 notes

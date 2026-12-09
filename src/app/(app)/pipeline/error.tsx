@@ -9,7 +9,7 @@ export default function PipelineError({ error, retry }: { error: unknown; retry:
   const digest = (error as { digest?: string } | null)?.digest;
   return (
     <div className="panel empty" role="alert">
-      <b>The pipeline didn&apos;t load</b>
+      <b>The Deals page didn&apos;t load</b>
       <p>Something went wrong reading deals. Try again; if it keeps failing, tell an admin{digest ? ` and quote ${digest}` : ""}.</p>
       <p style={{ marginTop: 12 }}>
         <button type="button" className="btn dark" onClick={() => retry()}>

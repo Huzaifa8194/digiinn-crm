@@ -1,16 +1,19 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useTransition, type ReactNode } from "react";
-import { X } from "lucide-react";
+import { useActionState, useEffect, useRef, type ReactNode } from "react";
+import { XIcon } from "@phosphor-icons/react";
 import { Message } from "@/components/auth-forms";
-import type { FormState } from "@/lib/auth/actions";
+import { ConfirmSubmit, NextHint, SubmitButton, useFeedback, type ActionResult } from "@/components/feedback";
 
-export type Action = (s: FormState, f: FormData) => Promise<FormState>;
+export type Action = (s: ActionResult, f: FormData) => Promise<ActionResult>;
+
+type Confirm = { title: string; body: ReactNode; confirmLabel: string; tone?: "danger" | "normal" };
 
 type FormProps = {
   action: Action;
   children?: ReactNode;
-  submit: string;
+  /** What the button does, in words ("Save next step"). */
+  submit: ReactNode;
   pending?: string;
   /** Extra classes for the submit button, e.g. "primary", "danger", "sm". */
   tone?: string;
@@ -19,47 +22,81 @@ type FormProps = {
   resetOnOk?: boolean;
   /** Put the message under the button instead of above the fields. */
   inline?: boolean;
+  /** Ask first: the button opens a dialog that says what will happen. */
+  confirm?: Confirm;
+  /** One short line under the button saying what happens when it's pressed. */
+  hint?: ReactNode;
   onOk?: () => void;
 };
 
+/** Puts back what the person typed after React resets the form, so an error never wipes their work. */
+function restore(form: HTMLFormElement, data: FormData) {
+  for (const el of Array.from(form.elements)) {
+    if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) || !el.name) continue;
+    const vals = data.getAll(el.name).map(String);
+    if (el instanceof HTMLInputElement) {
+      if (el.type === "hidden" || el.type === "file" || el.type === "submit" || el.type === "button") continue;
+      if (el.type === "checkbox" || el.type === "radio") {
+        if (!el.disabled) el.checked = vals.includes(el.value);
+        continue;
+      }
+    }
+    if (vals.length) el.value = vals[0];
+  }
+}
+
 /**
- * One form, three states: pending (aria-busy), error (the action's message, fields kept),
- * success (the action's message). Submits through a transition so typed values survive an error.
+ * One form with complete feedback: the button shows progress and can't be double-pressed,
+ * a toast says what happened and what happens next, the same message stays inline for screen
+ * readers, and typed values survive an error. Risky forms pass `confirm` to ask first.
  * Without JavaScript the plain form action still works.
  */
-export function ActionForm({ action, children, submit, pending: pendingLabel, tone = "", className, resetOnOk, inline, onOk }: FormProps) {
-  const [state, run, pending] = useActionState(action, undefined);
-  const [, startTransition] = useTransition();
+export function ActionForm({ action, children, submit, pending: pendingLabel, tone = "", className, resetOnOk, inline, confirm, hint, onOk }: FormProps) {
+  const [state, run] = useActionState(action, undefined);
   const ref = useRef<HTMLFormElement>(null);
+  const typed = useRef<FormData | null>(null);
+  useFeedback(state);
 
   useEffect(() => {
-    if (!state?.ok) return;
-    if (resetOnOk) ref.current?.reset();
-    onOk?.();
+    if (!state) return;
+    if (state.error) {
+      if (ref.current && typed.current) restore(ref.current, typed.current);
+      return;
+    }
+    if (state.ok) {
+      // React clears the form after every action; edit forms keep what was saved.
+      if (!resetOnOk && ref.current && typed.current) restore(ref.current, typed.current);
+      onOk?.();
+    }
     // Only react to a new result object.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
 
+  const cls = `btn ${tone}`.trim();
   return (
     <form
       ref={ref}
       action={run}
       className={className}
-      aria-busy={pending}
       onSubmit={(e) => {
-        e.preventDefault();
-        const fd = new FormData(e.currentTarget);
-        startTransition(() => run(fd));
+        typed.current = new FormData(e.currentTarget);
       }}
     >
-      {!inline && <Message state={state} />}
+      {!inline && <Message state={state ?? undefined} />}
       {children}
       <div className="form-actions">
-        <button className={`btn ${tone}`} disabled={pending} aria-busy={pending}>
-          {pending ? (pendingLabel ?? "Saving…") : submit}
-        </button>
+        {confirm ? (
+          <ConfirmSubmit title={confirm.title} body={confirm.body} confirmLabel={confirm.confirmLabel} tone={confirm.tone} className={cls} pendingText={pendingLabel}>
+            {submit}
+          </ConfirmSubmit>
+        ) : (
+          <SubmitButton className={cls} pendingText={pendingLabel}>
+            {submit}
+          </SubmitButton>
+        )}
       </div>
-      {inline && <Message state={state} />}
+      {hint && <NextHint>{hint}</NextHint>}
+      {inline && <Message state={state ?? undefined} />}
     </form>
   );
 }
@@ -82,11 +119,11 @@ export function SheetForm({
         <div className="sheet-h">
           <h2>{title}</h2>
           <button type="button" className="icon-btn" aria-label="Close" onClick={() => dialog.current?.close()}>
-            <X size={16} strokeWidth={1.75} aria-hidden />
+            <XIcon size={16} aria-hidden />
           </button>
         </div>
         <div className="sheet-b">
-          {intro && <p className="mute small sheet-intro">{intro}</p>}
+          {intro && <p className="sheet-intro">{intro}</p>}
           <ActionForm {...form} className={`sheet-form ${form.className ?? ""}`} onOk={() => dialog.current?.close()} />
         </div>
       </dialog>

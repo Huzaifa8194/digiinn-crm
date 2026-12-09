@@ -1,25 +1,36 @@
-import { AlertCircle, CheckCircle2, LogOut, ShieldCheck } from "lucide-react";
+import { eq } from "drizzle-orm";
+import { Desktop, DeviceMobile, DeviceTablet, Key, ShieldCheck, Terminal } from "@phosphor-icons/react/ssr";
 import { requireUser } from "@/lib/auth/session";
 import { changePasswordAction } from "@/lib/auth/actions";
-import { signOutOtherDevicesAction } from "@/lib/actions/users";
-import { getMySessions } from "@/lib/data/watchtower";
+import { getMySessions, type DeviceKind } from "@/lib/data/watchtower";
 import { getDb, schema } from "@/db";
-import { eq } from "drizzle-orm";
 import { ago, fmtFull, fmtTime } from "@/lib/format";
 import { PasswordForm } from "@/components/auth-forms";
-import { RecoveryCodes } from "./recovery-form";
+import { PageGuide, Term } from "@/components/help";
+import { Illo } from "@/components/illustrations";
+import { RecoveryCodes, SignOutOthers } from "./recovery-form";
 import "./account.css";
 
 export const metadata = { title: "Your account" };
 
 const ROLE_LABEL = { admin: "Admin", sales: "Sales", delivery: "Delivery" } as const;
 const ROLE_SCOPE = {
-  admin: "Everything, including people, exports and the audit log.",
-  sales: "Leads, accounts and deals. Engagement status, never findings or Go / No-Go detail.",
-  delivery: "Engagements you're assigned to or lead, the bench, and accounts you manage.",
+  admin: "You can see and change everything, including people, the security log and data downloads.",
+  sales: "You see new enquiries, clients and deals, and how projects are going. Security problems found stay with the delivery team.",
+  delivery: "You see the projects you work on (including problems found), the team schedule and the clients you look after.",
 } as const;
 
-export default async function AccountPage({ searchParams }: { searchParams: Promise<{ change?: string; signedout?: string }> }) {
+const KIND_WORD: Record<DeviceKind, string> = { phone: "Phone", tablet: "Tablet", desktop: "Computer", script: "Script or tool" };
+
+function DeviceIcon({ kind }: { kind: DeviceKind }) {
+  const p = { size: 24, weight: "duotone" as const, "aria-hidden": true };
+  if (kind === "phone") return <DeviceMobile {...p} />;
+  if (kind === "tablet") return <DeviceTablet {...p} />;
+  if (kind === "script") return <Terminal {...p} />;
+  return <Desktop {...p} />;
+}
+
+export default async function AccountPage({ searchParams }: { searchParams: Promise<{ change?: string }> }) {
   const user = await requireUser();
   const sp = await searchParams;
   const db = await getDb();
@@ -34,7 +45,6 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
   const codesLeft = me?.recoveryCodes.length ?? 0;
   const others = sessions.filter((s) => s.id !== user.sessionId).length;
   const askedToChange = sp.change === "1" || user.mustChangePassword;
-  const signedOut = sp.signedout !== undefined ? Math.max(0, Number.parseInt(sp.signedout, 10) || 0) : null;
 
   return (
     <>
@@ -43,29 +53,41 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         <p className="sub">Signed in as {user.email}</p>
       </div>
 
+      <PageGuide
+        id="account"
+        title="Keeping your account safe"
+        art={<Illo name="lock" size={150} />}
+        lead="Your sign-in, phone codes and devices, all in one place. Because the CRM holds sensitive client information, signing in takes your password and a code from your phone."
+        points={[
+          "Change your password here any time; at least 12 characters, ideally a short sentence.",
+          "Backup codes let you in if your phone is lost. Keep them somewhere safe.",
+          "Where you're signed in lists every device using your account. Sign out any you don't recognise.",
+        ]}
+      />
+
       {askedToChange && (
-        <p className="msg warn ac-notice" role="alert">
-          <AlertCircle aria-hidden />
-          <span>
-            <b>Set a new password now.</b> An admin gave you a temporary password; choose your own below before you carry on. Your other
-            devices are signed out when you change it.
+        <div className="ac-banner" role="alert">
+          <span className="ac-banner-icon" aria-hidden>
+            <Key size={28} weight="duotone" />
           </span>
-        </p>
-      )}
-      {signedOut !== null && (
-        <p className="msg ok ac-notice" role="status">
-          <CheckCircle2 aria-hidden />
-          {signedOut === 0
-            ? "No other devices were signed in."
-            : `Signed out ${signedOut} other device${signedOut === 1 ? "" : "s"}. This one stays signed in.`}
-        </p>
+          <div>
+            <b>Please choose your own password before you carry on</b>
+            <p>
+              An admin gave you a one-time password so you could get in. Only you should know your password, so pick a new one in{" "}
+              <a href="#password">Your password</a> below. When you change it, any other devices signed in as you are signed out.
+            </p>
+          </div>
+          <a className="btn primary" href="#password">
+            Choose my password
+          </a>
+        </div>
       )}
 
       <div className="grid-2">
         <div className="stack">
           <section className="panel" aria-labelledby="ac-profile">
             <div className="panel-h">
-              <span id="ac-profile">Profile</span>
+              <span id="ac-profile">About you</span>
             </div>
             <dl className="dl">
               <dt>Name</dt>
@@ -74,26 +96,31 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
               <dd>{user.email}</dd>
               <dt>Role</dt>
               <dd>
-                <b>{ROLE_LABEL[user.role]}</b>
+                <span className={`ac-role ${user.role}`}>{ROLE_LABEL[user.role]}</span>
                 <div className="small mute">{ROLE_SCOPE[user.role]}</div>
               </dd>
-              <dt>Title</dt>
+              <dt>Job title</dt>
               <dd>{user.title || <span className="mute">Not set</span>}</dd>
-              <dt>Capacity</dt>
+              <dt>Days a week</dt>
               <dd className="num">{Number(me?.capacityDays ?? 5)} days a week</dd>
               <dt>Member since</dt>
               <dd>{fmtFull(me?.createdAt)}</dd>
             </dl>
-            <p className="panel-b small mute">Name, role and title are set by an admin in People &amp; access.</p>
+            <p className="panel-b small mute">Your name, role and job title are set by an admin in People &amp; access. Ask them if something is wrong.</p>
           </section>
 
-          <section className="panel" id="password" aria-labelledby="ac-password">
+          <section className={`panel${askedToChange ? " ac-focus" : ""}`} id="password" aria-labelledby="ac-password">
             <div className="panel-h">
-              <span id="ac-password">Change password</span>
-              <span className="aside">12+ characters, not on the common list</span>
+              <span id="ac-password">Your password</span>
+              <span className="aside">12+ characters, not a common one</span>
             </div>
             <div className="panel-b">
+              <p className="small ac-lead">
+                Type your current password once, then the new one twice. A short sentence you&apos;ll remember (like
+                &ldquo;green kettle at 7 every morning&rdquo;) is stronger than a jumble of symbols.
+              </p>
               <PasswordForm action={changePasswordAction} />
+              <p className="next-hint">When you change it, your other devices are signed out; this one stays signed in.</p>
             </div>
           </section>
         </div>
@@ -101,23 +128,38 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         <div className="side-col">
           <section className="panel" id="two-factor" aria-labelledby="ac-2fa">
             <div className="panel-h">
-              <span id="ac-2fa">Two-factor</span>
+              <span id="ac-2fa">Phone sign-in (two-step)</span>
             </div>
             <div className="ac-mfa">
               <span className="ac-mfa-mark" aria-hidden>
-                <ShieldCheck strokeWidth={1.75} />
+                <ShieldCheck size={22} weight="duotone" />
               </span>
               <div>
                 <b>On · authenticator app</b>
-                <small>Asked at every sign-in and before exports, overrides and access changes.</small>
+                <small>
+                  We ask for a 6-digit code from your phone each time you sign in, and again before risky actions (
+                  <Term k="stepUp">Confirm it&apos;s you</Term>).
+                </small>
               </div>
             </div>
+          </section>
+
+          <section className="panel" id="backup-codes" aria-labelledby="ac-codes">
+            <div className="panel-h">
+              <span id="ac-codes">Backup codes</span>
+            </div>
+            <p className="ac-explain">If you lose your phone, each backup code gets you in once instead of a phone code.</p>
             <div className={`ac-left${codesLeft <= 3 ? " low" : ""}`}>
               <span className="num">{codesLeft}</span>
               <span>
-                recovery code{codesLeft === 1 ? "" : "s"} left of 10
-                {codesLeft <= 3 ? " · make new ones soon" : ""}
+                of 10 code{codesLeft === 1 ? "" : "s"} left
+                {codesLeft <= 3 ? ". Running low: make new ones soon." : ""}
               </span>
+            </div>
+            <div className="ac-meter" aria-hidden>
+              {Array.from({ length: 10 }, (_, i) => (
+                <i key={i} className={i < codesLeft ? (codesLeft <= 3 ? "low" : "on") : undefined} />
+              ))}
             </div>
             <div className="panel-b">
               <RecoveryCodes fresh={user.stepUpFresh} />
@@ -126,36 +168,41 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
 
           <section className="panel" id="sessions" aria-labelledby="ac-sessions">
             <div className="panel-h">
-              <span id="ac-sessions">Your sessions</span>
+              <span id="ac-sessions">Where you&apos;re signed in</span>
               <span className="count">{sessions.length}</span>
             </div>
             {sessions.length === 0 ? (
-              <div className="empty">
-                <b>No live sessions</b>
-                This one should show here; reload the page.
+              <div className="empty-state">
+                <Illo name="empty" size={110} />
+                <b>No devices to show</b>
+                <p>This device should appear here. Reload the page; if it&apos;s still empty, sign out and in again.</p>
               </div>
             ) : (
-              sessions.map((s) => (
-                <div key={s.id} className="panel-row ac-session">
-                  <div style={{ minWidth: 0 }}>
-                    <b>
-                      {s.device}
-                      {s.id === user.sessionId && <span className="tag ok">This device</span>}
-                    </b>
-                    <small>
-                      {s.ip || "Unknown IP"} · signed in {fmtTime(s.createdAt)} · seen {ago(s.lastSeenAt)}
-                    </small>
-                  </div>
-                </div>
-              ))
+              <ul className="ac-devices">
+                {sessions.map((s) => {
+                  const here = s.id === user.sessionId;
+                  return (
+                    <li key={s.id} className={`ac-device${here ? " here" : ""}`}>
+                      <span className="ac-device-icon" title={KIND_WORD[s.kind]}>
+                        <DeviceIcon kind={s.kind} />
+                      </span>
+                      <div className="ac-device-text">
+                        <b>
+                          {s.device}
+                          {here && <span className="tag ok">This device</span>}
+                        </b>
+                        <small>
+                          Active {ago(s.lastSeenAt)} · signed in {fmtTime(s.createdAt)}
+                        </small>
+                        <small className="ac-ip">Internet address {s.ip || "unknown"}</small>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
             )}
             <div className="panel-b">
-              <form action={signOutOtherDevicesAction}>
-                <button className="btn danger block" disabled={others === 0}>
-                  <LogOut strokeWidth={1.75} aria-hidden />
-                  {others === 0 ? "No other devices signed in" : `Sign out ${others} other device${others === 1 ? "" : "s"}`}
-                </button>
-              </form>
+              <SignOutOthers others={others} />
             </div>
           </section>
         </div>

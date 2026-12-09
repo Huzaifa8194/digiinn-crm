@@ -23,6 +23,8 @@ export type PeopleState =
   | {
       error?: string;
       ok?: string;
+      /** One plain line: what happens next. Shown under the toast. */
+      next?: string;
       /** A temporary password, returned once for the admin to hand over. Never stored or logged in plain text. */
       temp?: { name: string; email: string; password: string };
       /** Fresh recovery codes, shown once. */
@@ -30,7 +32,11 @@ export type PeopleState =
     }
   | undefined;
 
+/** Result of a simple action: a plain sentence for the toast, and what happens next. */
+export type SimpleState = { error?: string; ok?: string; next?: string } | undefined;
+
 const ROLES = ["admin", "sales", "delivery"] as const;
+const ROLE_WORD = { admin: "an admin", sales: "Sales", delivery: "Delivery" } as const;
 
 function stepUp(next: string, why: string): never {
   redirect(`/step-up?next=${encodeURIComponent(next)}&why=${encodeURIComponent(why)}`);
@@ -90,12 +96,12 @@ export async function createUserAction(_: PeopleState, form: FormData): Promise<
     title: form.get("title") ?? "",
     capacityDays: form.get("capacityDays") || 5,
   });
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Something in the form isn't right. Check each box and try again." };
   const v = parsed.data;
 
   const db = await getDb();
   const [exists] = await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, v.email)).limit(1);
-  if (exists) return { error: `${v.email} already has an account. Use Manage on their row to reset access instead.` };
+  if (exists) return { error: `${v.email} already has an account. Find them in the list and press Manage, then Reset access, instead.` };
 
   const password = tempPassword(v.email);
   let id: string;
@@ -115,7 +121,7 @@ export async function createUserAction(_: PeopleState, form: FormData): Promise<
       .returning({ id: schema.users.id });
     id = row.id;
   } catch {
-    return { error: "That person couldn't be saved. If the email was just added by someone else, refresh the list." };
+    return { error: "That person couldn't be saved. Someone may have just added the same email; reload the page and check the list." };
   }
 
   await audit({
@@ -130,7 +136,11 @@ export async function createUserAction(_: PeopleState, form: FormData): Promise<
   });
   revalidatePath("/users");
   revalidatePath("/watchtower");
-  return { ok: `${v.name} can sign in now.`, temp: { name: v.name, email: v.email, password } };
+  return {
+    ok: `${v.name}'s account is ready.`,
+    next: "What happens next: give them the temporary password in person or by phone. At first sign-in they choose their own password and set up phone sign-in.",
+    temp: { name: v.name, email: v.email, password },
+  };
 }
 
 /* ---------------------------------------------------------------------------
@@ -149,47 +159,56 @@ const ManageSchema = z.discriminatedUnion("op", [
 export async function manageUserAction(_: PeopleState, form: FormData): Promise<PeopleState> {
   const me = await admin("/users", "Changing someone's access");
   const parsed = ManageSchema.safeParse(Object.fromEntries(["op", "userId", "role", "confirm"].map((k) => [k, form.get(k) ?? undefined])));
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "That change wasn't understood. Reload and try again." };
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "That change wasn't understood. Reload the page and try again." };
   const v = parsed.data;
 
   const db = await getDb();
   const [target] = await db.select().from(schema.users).where(eq(schema.users.id, v.userId)).limit(1);
-  if (!target) return { error: "That person no longer exists. Reload the list." };
+  if (!target) return { error: "That person no longer exists. Reload the page to see the current list." };
   const self = target.id === me.id;
   const meta = await requestMeta();
   const base = { actorId: me.id, actorEmail: me.email, entityType: "user", entityId: target.id, ...meta };
 
   switch (v.op) {
     case "role": {
-      if (v.role === target.role) return { ok: `${target.name} is already ${v.role}.` };
-      if (self) return { error: "You can't change your own role. Ask another admin." };
+      if (v.role === target.role) return { ok: `${target.name} is already ${ROLE_WORD[v.role]}.`, next: "Nothing changed." };
+      if (self) return { error: "You can't change your own role. Ask another admin to do it." };
       if (target.role === "admin" && target.active && (await otherActiveAdmins(target.id)) === 0) {
-        return { error: "This is the last active admin. Make someone else an admin first." };
+        return { error: "This is the only active admin, so the CRM would have nobody to manage it. Make someone else an admin first." };
       }
       await db.update(schema.users).set({ role: v.role }).where(eq(schema.users.id, target.id));
       await audit({ ...base, action: "user.role", fields: ["role"], detail: `${target.role} → ${v.role}` });
       revalidatePath("/users");
-      return { ok: `${target.name} is now ${v.role}. It applies on their next page load.` };
+      return {
+        ok: `${target.name} is now ${ROLE_WORD[v.role]}.`,
+        next: "What happens next: the next page they open shows only what this role can see. The change is in the activity record.",
+      };
     }
     case "deactivate": {
-      if (self) return { error: "You can't deactivate yourself. Ask another admin." };
-      if (!target.active) return { ok: `${target.name} is already deactivated.` };
+      if (self) return { error: "You can't switch off your own account. Ask another admin to do it." };
+      if (!target.active) return { ok: `${target.name} is already switched off.`, next: "Nothing changed." };
       if (target.role === "admin" && (await otherActiveAdmins(target.id)) === 0) {
-        return { error: "This is the last active admin. Make someone else an admin first." };
+        return { error: "This is the only active admin, so the CRM would have nobody to manage it. Make someone else an admin first." };
       }
       await db.update(schema.users).set({ active: false }).where(eq(schema.users.id, target.id));
       await db.delete(schema.sessions).where(eq(schema.sessions.userId, target.id));
       await audit({ ...base, action: "user.deactivate", fields: ["active", "sessions"], detail: "Deactivated; all sessions ended" });
       revalidatePath("/users");
       revalidatePath("/watchtower");
-      return { ok: `${target.name} is deactivated and signed out everywhere.` };
+      return {
+        ok: `${target.name} is switched off and signed out everywhere.`,
+        next: "What happens next: they can't sign in. Their deals, notes and projects stay as they are. You can turn them back on at any time.",
+      };
     }
     case "reactivate": {
-      if (target.active) return { ok: `${target.name} is already active.` };
+      if (target.active) return { ok: `${target.name} is already active.`, next: "Nothing changed." };
       await db.update(schema.users).set({ active: true, failedLogins: 0, lockedUntil: null }).where(eq(schema.users.id, target.id));
       await audit({ ...base, action: "user.reactivate", fields: ["active", "failedLogins", "lockedUntil"] });
       revalidatePath("/users");
-      return { ok: `${target.name} can sign in again.` };
+      return {
+        ok: `${target.name} can sign in again.`,
+        next: "What happens next: they sign in with their usual password and phone code. Nothing else changed.",
+      };
     }
     case "unlock": {
       await db.update(schema.users).set({ failedLogins: 0, lockedUntil: null }).where(eq(schema.users.id, target.id));
@@ -197,10 +216,13 @@ export async function manageUserAction(_: PeopleState, form: FormData): Promise<
       await audit({ ...base, action: "user.unlock", fields: ["failedLogins", "lockedUntil"] });
       revalidatePath("/users");
       revalidatePath("/watchtower");
-      return { ok: `${target.name} is unlocked.` };
+      return {
+        ok: `${target.name} is unlocked.`,
+        next: "What happens next: they can try their password again straight away. If they've forgotten it, use Reset access instead.",
+      };
     }
     case "reset": {
-      if (self) return { error: "You can't reset your own access here. Use Your account, or ask another admin." };
+      if (self) return { error: "You can't reset your own access here. Change your password on Your account, or ask another admin." };
       const password = tempPassword(target.email);
       await db
         .update(schema.users)
@@ -226,7 +248,8 @@ export async function manageUserAction(_: PeopleState, form: FormData): Promise<
       revalidatePath("/users");
       revalidatePath("/watchtower");
       return {
-        ok: `Access reset. ${target.name} signs in with this password, then sets up two-factor again.`,
+        ok: `Access reset for ${target.name}.`,
+        next: "What happens next: they're signed out everywhere. They sign in with the temporary password below, choose their own, then set up phone sign-in again.",
         temp: { name: target.name, email: target.email, password },
       };
     }
@@ -239,16 +262,16 @@ export async function manageUserAction(_: PeopleState, form: FormData): Promise<
 
 const SessionId = z.string().regex(/^[a-f0-9]{64}$/);
 
-export async function endSessionAction(form: FormData): Promise<void> {
+export async function endSessionAction(_: SimpleState, form: FormData): Promise<SimpleState> {
   const me = await requireUser();
   requireCan(me, "watchtower");
   if (!me.stepUpFresh) stepUp("/watchtower#sessions", "Ending a session");
   const id = SessionId.safeParse(form.get("sessionId"));
-  if (!id.success) redirect("/watchtower?wt=missing#sessions");
-  if (id.data === me.sessionId) redirect("/watchtower?wt=self#sessions");
+  if (!id.success) return { error: "That sign-in had already ended. Reload the page to see who's signed in now." };
+  if (id.data === me.sessionId) return { error: "That's the device you're using now. To sign out your other devices, go to Your account." };
   const db = await getDb();
   const [gone] = await db.delete(schema.sessions).where(eq(schema.sessions.id, id.data)).returning({ userId: schema.sessions.userId });
-  if (!gone) redirect("/watchtower?wt=missing#sessions");
+  if (!gone) return { error: "That sign-in had already ended. Reload the page to see who's signed in now." };
   await audit({
     actorId: me.id,
     actorEmail: me.email,
@@ -260,16 +283,19 @@ export async function endSessionAction(form: FormData): Promise<void> {
     ...(await requestMeta()),
   });
   revalidatePath("/watchtower");
-  redirect("/watchtower?wt=ended#sessions");
+  return {
+    ok: "That device is signed out.",
+    next: "What happens next: the next time anyone uses it, the CRM asks for a password and a phone code again.",
+  };
 }
 
-export async function signOutEverywhereAction(form: FormData): Promise<void> {
+export async function signOutEverywhereAction(_: SimpleState, form: FormData): Promise<SimpleState> {
   const me = await requireUser();
   requireCan(me, "watchtower");
   if (!me.stepUpFresh) stepUp("/watchtower#sessions", "Signing someone out everywhere");
   const id = Id.safeParse(form.get("userId"));
-  if (!id.success) redirect("/watchtower?wt=missing#sessions");
-  if (id.data === me.id) redirect("/watchtower?wt=self#sessions");
+  if (!id.success) return { error: "That person couldn't be found. Reload the page and try again." };
+  if (id.data === me.id) return { error: "That's you. To sign out your other devices, go to Your account." };
   const db = await getDb();
   const gone = await db.delete(schema.sessions).where(eq(schema.sessions.userId, id.data)).returning({ id: schema.sessions.id });
   await audit({
@@ -283,7 +309,10 @@ export async function signOutEverywhereAction(form: FormData): Promise<void> {
     ...(await requestMeta()),
   });
   revalidatePath("/watchtower");
-  redirect("/watchtower?wt=ended_all#sessions");
+  return {
+    ok: gone.length === 1 ? "Signed out of 1 device." : `Signed out of ${gone.length} devices.`,
+    next: "What happens next: they need their password and a phone code to get back in. Their work is untouched.",
+  };
 }
 
 /* ---------------------------------------------------------------------------
@@ -293,7 +322,7 @@ export async function signOutEverywhereAction(form: FormData): Promise<void> {
 export async function regenerateRecoveryCodesAction(_: PeopleState, _form: FormData): Promise<PeopleState> {
   void _form;
   const me = await requireUser();
-  if (!me.stepUpFresh) stepUp("/account#two-factor", "Regenerating recovery codes");
+  if (!me.stepUpFresh) stepUp("/account#backup-codes", "Making new backup codes");
   const db = await getDb();
   const rc = newRecoveryCodes();
   await db.update(schema.users).set({ recoveryCodes: rc.hashed }).where(eq(schema.users.id, me.id));
@@ -307,10 +336,15 @@ export async function regenerateRecoveryCodesAction(_: PeopleState, _form: FormD
     ...(await requestMeta()),
   });
   revalidatePath("/account");
-  return { ok: "New recovery codes are ready. Your old codes stopped working.", codes: rc.plain };
+  return {
+    ok: "Your new backup codes are ready.",
+    next: "What happens next: your old codes stopped working. Save these somewhere safe now; they won't be shown again.",
+    codes: rc.plain,
+  };
 }
 
-export async function signOutOtherDevicesAction(): Promise<void> {
+export async function signOutOtherDevicesAction(_: SimpleState, _form: FormData): Promise<SimpleState> {
+  void _form;
   const me = await requireUser();
   const db = await getDb();
   const gone = await db
@@ -328,5 +362,9 @@ export async function signOutOtherDevicesAction(): Promise<void> {
     ...(await requestMeta()),
   });
   revalidatePath("/account");
-  redirect(`/account?signedout=${gone.length}#sessions`);
+  if (gone.length === 0) return { ok: "No other devices were signed in.", next: "Nothing changed. This device stays signed in." };
+  return {
+    ok: `Signed out of ${gone.length} other device${gone.length === 1 ? "" : "s"}.`,
+    next: "What happens next: this device stays signed in. Anyone using the others must sign in again with your password and a phone code.",
+  };
 }

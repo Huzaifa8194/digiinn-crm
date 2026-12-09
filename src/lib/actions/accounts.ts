@@ -8,8 +8,10 @@ import { getDb, schema } from "@/db";
 import { audit } from "@/lib/audit";
 import { requireUser, requestMeta } from "@/lib/auth/session";
 import { requireCan } from "@/lib/auth/rbac";
-import type { FormState } from "@/lib/auth/actions";
-import { CONTACT_ROLES, canSeeAccount } from "@/lib/data/accounts";
+import { CONTACT_ROLES, HEALTH_WORD, canSeeAccount } from "@/lib/data/accounts";
+
+/** What every action returns: a plain sentence, and what happens next. */
+type Result = { error?: string; ok?: string; next?: string };
 
 const f = (form: FormData, k: string) => {
   const v = form.get(k);
@@ -53,17 +55,17 @@ function refresh(accountId?: string) {
 }
 
 const HELP: Record<string, string> = {
-  name: "Give the account a name (2–160 characters).",
-  kind: "Choose client, prospect or partner.",
-  website: "The website can't contain spaces or quotes.",
-  ownerId: "Choose an account manager from the list.",
-  salesOwnerId: "Choose a sales owner from the list.",
-  nextStepDue: "The next-step date isn't a real date.",
-  renewalDate: "The renewal date isn't a real date.",
-  nextAuditDate: "The audit date isn't a real date.",
+  name: "Give the client a name (2 to 160 characters).",
+  kind: "Choose whether this is a client, a prospect or a partner.",
+  website: "The website can't contain spaces or quotes, e.g. example.com.pk",
+  ownerId: "Choose the account manager from the list.",
+  salesOwnerId: "Choose the sales person from the list.",
+  nextStepDue: "The next-step date isn't a real date. Pick one from the calendar.",
+  renewalDate: "The renewal date isn't a real date. Pick one from the calendar.",
+  nextAuditDate: "The audit date isn't a real date. Pick one from the calendar.",
   nextStep: "Keep the next step under 300 characters.",
 };
-const firstHelp = (e: z.ZodError) => HELP[String(e.issues[0]?.path[0] ?? "")] ?? "Some fields need another look.";
+const firstHelp = (e: z.ZodError) => HELP[String(e.issues[0]?.path[0] ?? "")] ?? "Some answers need another look. Check the form and try again.";
 
 // ---------------------------------------------------------------------------------------------
 
@@ -78,9 +80,9 @@ const createSchema = z.object({
   salesOwnerId: optId,
 });
 
-export async function createAccountAction(_: FormState, form: FormData): Promise<FormState> {
+export async function createAccountAction(_: unknown, form: FormData): Promise<Result> {
   const user = await gate();
-  if (!isSalesSide(user.role)) return { error: "Only sales and admins can add accounts." };
+  if (!isSalesSide(user.role)) return { error: "Only sales people and admins can add clients. Ask your sales colleague to add it." };
   const p = createSchema.safeParse({
     name: f(form, "name"),
     kind: f(form, "kind"),
@@ -101,7 +103,7 @@ export async function createAccountAction(_: FormState, form: FormData): Promise
     .from(schema.accounts)
     .where(sql`lower(${schema.accounts.name}) = lower(${v.name})`)
     .limit(1);
-  if (dupe) return { error: `An account called “${v.name}” already exists. Search for it on Accounts instead.` };
+  if (dupe) return { error: `A client called “${v.name}” already exists. Search for it on the Clients page instead.` };
   const [row] = await db
     .insert(schema.accounts)
     .values({ ...v, country: v.country || "Pakistan" })
@@ -119,7 +121,8 @@ export async function createAccountAction(_: FormState, form: FormData): Promise
     ...(await requestMeta()),
   });
   refresh(row.id);
-  redirect(`/accounts/${row.id}`);
+  // The client's page shows a toast for this key.
+  redirect(`/accounts/${row.id}?flash=client-created`);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -143,9 +146,9 @@ const updateSchema = z.object({
   partnerTerritory: str(120).transform((s) => s || null),
 });
 
-export async function updateAccountAction(_: FormState, form: FormData): Promise<FormState> {
+export async function updateAccountAction(_: unknown, form: FormData): Promise<Result> {
   const user = await gate();
-  if (!isSalesSide(user.role)) return { error: "Only sales and admins can edit account details." };
+  if (!isSalesSide(user.role)) return { error: "Only sales people and admins can change a client's details." };
   const p = updateSchema.safeParse(Object.fromEntries(Object.keys(updateSchema.shape).map((k) => [k, f(form, k)])));
   if (!p.success) return { error: firstHelp(p.error) };
   const { id, ...v } = p.data;
@@ -153,15 +156,15 @@ export async function updateAccountAction(_: FormState, form: FormData): Promise
   if (v.salesOwnerId && !(await activeUser(v.salesOwnerId, ["sales", "admin"]))) return { error: HELP.salesOwnerId };
   const db = await getDb();
   const [old] = await db.select().from(schema.accounts).where(eq(schema.accounts.id, id)).limit(1);
-  if (!old) return { error: "That account no longer exists." };
+  if (!old) return { error: "This client no longer exists. Go back to Clients." };
   const [dupe] = await db
     .select({ id: schema.accounts.id })
     .from(schema.accounts)
     .where(and(sql`lower(${schema.accounts.name}) = lower(${v.name})`, sql`${schema.accounts.id} <> ${id}`))
     .limit(1);
-  if (dupe) return { error: `Another account is already called “${v.name}”.` };
+  if (dupe) return { error: `Another client is already called “${v.name}”. Pick a different name.` };
   const changed = (Object.keys(v) as (keyof typeof v)[]).filter((k) => (old[k] ?? null) !== (v[k] ?? null));
-  if (!changed.length) return { ok: "Nothing changed." };
+  if (!changed.length) return { ok: "Nothing changed.", next: "Everything was already saved like this." };
   await db.update(schema.accounts).set(v).where(eq(schema.accounts.id, id));
   if (changed.includes("kind")) {
     await db.insert(schema.stageEvents).values({ entityType: "account", entityId: id, accountId: id, fromStage: old.kind, toStage: v.kind, byId: user.id });
@@ -177,23 +180,28 @@ export async function updateAccountAction(_: FormState, form: FormData): Promise
     ...(await requestMeta()),
   });
   refresh(id);
-  return { ok: "Account saved." };
+  return {
+    ok: "Client details saved.",
+    next: changed.includes("kind")
+      ? `It's now a ${v.kind}. Everyone sees the change straight away, and it's noted in the history.`
+      : "Everyone sees the change straight away.",
+  };
 }
 
-export async function updateNextStepAction(_: FormState, form: FormData): Promise<FormState> {
+export async function updateNextStepAction(_: unknown, form: FormData): Promise<Result> {
   const user = await gate();
-  if (!isSalesSide(user.role)) return { error: "Only sales and admins can set the account's next step." };
+  if (!isSalesSide(user.role)) return { error: "Only sales people and admins can set this client's next step." };
   const p = z
     .object({ id: z.uuid(), nextStep: z.string().trim().min(3).max(300), nextStepDue: optDate })
     .safeParse({ id: f(form, "id"), nextStep: f(form, "nextStep"), nextStepDue: f(form, "nextStepDue") });
-  if (!p.success) return { error: "Write the next step (3–300 characters) and pick a real date, or leave the date empty." };
+  if (!p.success) return { error: "Write the next step (3 to 300 characters) and pick a real date, or leave the date empty." };
   const db = await getDb();
   const res = await db
     .update(schema.accounts)
     .set({ nextStep: p.data.nextStep, nextStepDue: p.data.nextStepDue })
     .where(eq(schema.accounts.id, p.data.id))
     .returning({ id: schema.accounts.id });
-  if (!res.length) return { error: "That account no longer exists." };
+  if (!res.length) return { error: "This client no longer exists. Go back to Clients." };
   await audit({
     actorId: user.id,
     actorEmail: user.email,
@@ -204,25 +212,33 @@ export async function updateNextStepAction(_: FormState, form: FormData): Promis
     ...(await requestMeta()),
   });
   refresh(p.data.id);
-  return { ok: "Next step saved." };
+  return {
+    ok: "Next step saved.",
+    next: p.data.nextStepDue
+      ? "What happens next: it shows on the owner's Today page on the day it's due, and turns red if it slips."
+      : "Tip: add a date so it appears on the owner's Today page when it's due.",
+  };
 }
 
-export async function updateHealthAction(_: FormState, form: FormData): Promise<FormState> {
+export async function updateHealthAction(_: unknown, form: FormData): Promise<Result> {
   const user = await gate();
   const p = z
     .object({ id: z.uuid(), health: z.enum(["green", "amber", "red"]), healthNote: str(300) })
     .safeParse({ id: f(form, "id"), health: f(form, "health"), healthNote: f(form, "healthNote") });
-  if (!p.success) return { error: "Choose green, amber or red, and keep the note under 300 characters." };
+  if (!p.success) return { error: "Choose Happy, Needs attention or Unhappy, and keep the note under 300 characters." };
   const db = await getDb();
   const [acc] = await db
     .select({ ownerId: schema.accounts.ownerId, health: schema.accounts.health })
     .from(schema.accounts)
     .where(eq(schema.accounts.id, p.data.id))
     .limit(1);
-  if (!acc) return { error: "That account no longer exists." };
+  if (!acc) return { error: "This client no longer exists. Go back to Clients." };
   // Sales and admins, or the account manager who owns this account.
-  if (!isSalesSide(user.role) && acc.ownerId !== user.id) return { error: "Only the account manager, sales or an admin can set health." };
-  if (p.data.health !== "green" && p.data.healthNote.length < 5) return { error: "Say why it's amber or red in a few words, so the next person knows." };
+  if (!isSalesSide(user.role) && acc.ownerId !== user.id) return { error: "Only this client's account manager, sales or an admin can change how the client is doing." };
+  if (p.data.health !== "green" && p.data.healthNote.length < 5)
+    return {
+      error: `Say in a few words why the client ${p.data.health === "amber" ? "needs attention" : "is unhappy"}, so the next person knows (at least 5 characters).`,
+    };
   await db.update(schema.accounts).set({ health: p.data.health, healthNote: p.data.healthNote }).where(eq(schema.accounts.id, p.data.id));
   await audit({
     actorId: user.id,
@@ -235,7 +251,13 @@ export async function updateHealthAction(_: FormState, form: FormData): Promise<
     ...(await requestMeta()),
   });
   refresh(p.data.id);
-  return { ok: "Health saved." };
+  return {
+    ok: `Saved: the client is now “${HEALTH_WORD[p.data.health]}”.`,
+    next:
+      p.data.health === "green"
+        ? "Everyone sees the client as happy. Nothing else to do."
+        : "What happens next: the client card shows this to everyone, and it's flagged on Clients and Renewals until it's back to Happy.",
+  };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -250,7 +272,7 @@ const contactSchema = z.object({
   roles: z.array(z.enum(CONTACT_ROLES)).max(CONTACT_ROLES.length),
 });
 
-export async function saveContactAction(_: FormState, form: FormData): Promise<FormState> {
+export async function saveContactAction(_: unknown, form: FormData): Promise<Result> {
   const user = await gate();
   requireCan(user, "contactsAll");
   const p = contactSchema.safeParse({
@@ -267,18 +289,18 @@ export async function saveContactAction(_: FormState, form: FormData): Promise<F
     return {
       error:
         k === "name"
-          ? "Give the contact a name (2–120 characters)."
+          ? "Give the person a name (2 to 120 characters)."
           : k === "email"
             ? "That email address isn't valid."
             : k === "phone"
               ? "Phone numbers can only use digits, spaces and + ( ) - ."
-              : "Some fields need another look.",
+              : "Some answers need another look. Check the form and try again.",
     };
   }
   const { accountId, contactId, ...v } = p.data;
   const db = await getDb();
   const [acc] = await db.select({ id: schema.accounts.id }).from(schema.accounts).where(eq(schema.accounts.id, accountId)).limit(1);
-  if (!acc) return { error: "That account no longer exists." };
+  if (!acc) return { error: "This client no longer exists. Go back to Clients." };
   if (v.email) {
     const [dupe] = await db
       .select({ id: schema.contacts.id })
@@ -291,7 +313,7 @@ export async function saveContactAction(_: FormState, form: FormData): Promise<F
         ),
       )
       .limit(1);
-    if (dupe) return { error: "Another contact on this account already uses that email." };
+    if (dupe) return { error: "Another person at this client already uses that email. Edit that person instead." };
   }
   let id = contactId;
   if (contactId) {
@@ -300,7 +322,7 @@ export async function saveContactAction(_: FormState, form: FormData): Promise<F
       .set(v)
       .where(and(eq(schema.contacts.id, contactId), eq(schema.contacts.accountId, accountId)))
       .returning({ id: schema.contacts.id });
-    if (!res.length) return { error: "That contact no longer exists." };
+    if (!res.length) return { error: "This person was removed meanwhile. Reload the page." };
   } else {
     const [row] = await db.insert(schema.contacts).values({ ...v, accountId }).returning({ id: schema.contacts.id });
     id = row.id;
@@ -316,12 +338,17 @@ export async function saveContactAction(_: FormState, form: FormData): Promise<F
     ...(await requestMeta()),
   });
   refresh(accountId);
-  return { ok: contactId ? "Contact saved." : "Contact added." };
+  return contactId
+    ? { ok: `${v.name}'s details saved.`, next: "Their roles decide who we call in an emergency and who receives reports." }
+    : {
+        ok: `${v.name} added.`,
+        next: v.roles.length ? "Their roles show as chips on the client page." : "Tip: tick their roles (Technical, Emergency 24/7…) so the project team knows who to call.",
+      };
 }
 
 // ---------------------------------------------------------------------------------------------
 
-export async function logAccountTouchAction(_: FormState, form: FormData): Promise<FormState> {
+export async function logAccountTouchAction(_: unknown, form: FormData): Promise<Result> {
   const user = await gate();
   const p = z
     .object({
@@ -331,9 +358,9 @@ export async function logAccountTouchAction(_: FormState, form: FormData): Promi
       note: z.string().trim().min(2).max(500),
     })
     .safeParse({ accountId: f(form, "accountId"), kind: f(form, "kind"), ball: f(form, "ball"), note: f(form, "note") });
-  if (!p.success) return { error: "Choose what happened and write a short note (2–500 characters)." };
+  if (!p.success) return { error: "Choose what happened and write a short note (2 to 500 characters)." };
   // Re-check visibility: delivery may only touch accounts they manage or work on.
-  if (!(await canSeeAccount({ id: user.id, role: user.role }, p.data.accountId))) return { error: "You don't have access to this account." };
+  if (!(await canSeeAccount({ id: user.id, role: user.role }, p.data.accountId))) return { error: "You don't have access to this client. Ask its account manager." };
   const db = await getDb();
   await db.insert(schema.touches).values({ accountId: p.data.accountId, kind: p.data.kind, ball: p.data.ball, note: p.data.note, userId: user.id });
   await audit({
@@ -347,5 +374,8 @@ export async function logAccountTouchAction(_: FormState, form: FormData): Promi
     ...(await requestMeta()),
   });
   refresh(p.data.accountId);
-  return { ok: "Touch logged." };
+  return {
+    ok: "Contact noted.",
+    next: p.data.ball ? "It's added to the history and to the recent-contact balls." : "It's added to the client's history.",
+  };
 }

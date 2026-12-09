@@ -5,7 +5,7 @@ import { AlertCircle, Check, CheckCircle2, X } from "lucide-react";
 import type { ActionState } from "@/lib/actions/deals";
 import type { PacketCheck } from "./rules";
 
-/** Error / success line under a form. Errors are announced; success is polite. */
+/** Error / success line under a form (the toast says the same). Errors are announced; success is polite. */
 export function FormMsg({ state }: { state: ActionState }) {
   if (state?.error)
     return (
@@ -30,6 +30,7 @@ export function FormMsg({ state }: { state: ActionState }) {
         <CheckCircle2 strokeWidth={1.75} aria-hidden />
         <span>
           {state.ok}
+          {state.next && <> {state.next}</>}
           {state.href && (
             <>
               {" "}
@@ -44,18 +45,18 @@ export function FormMsg({ state }: { state: ActionState }) {
   return null;
 }
 
-/** Six-segment completeness meter for the handover packet, with the checklist as marks. */
+/** Six-segment "4 of 6 ready" meter for the handover form, with the must-haves as ticks. */
 export function PacketMeter({ checks, compact }: { checks: PacketCheck[]; compact?: boolean }) {
   const done = checks.filter((c) => c.done).length;
   const all = done === checks.length;
   return (
     <div className="dd-meter">
-      <div className="dd-meter-bar" role="meter" aria-valuemin={0} aria-valuemax={checks.length} aria-valuenow={done} aria-label="Handover packet completeness">
+      <div className="dd-meter-bar" role="meter" aria-valuemin={0} aria-valuemax={checks.length} aria-valuenow={done} aria-label="Handover form must-haves ready">
         {checks.map((c) => (
           <i key={c.key} className={c.done ? "on" : ""} />
         ))}
         <span className={`dd-meter-n${all ? " all" : ""}`}>
-          {done} of {checks.length} {all ? "ready" : "required"}
+          {done} of {checks.length} ready{all ? ": good to send" : ""}
         </span>
       </div>
       {!compact && (
@@ -67,7 +68,7 @@ export function PacketMeter({ checks, compact }: { checks: PacketCheck[]; compac
               </span>
               <span>
                 {c.label}
-                <span className="sr-only">{c.done ? ": done" : ": missing"}</span>
+                <span className="sr-only">{c.done ? ": done" : ": still missing"}</span>
               </span>
             </li>
           ))}

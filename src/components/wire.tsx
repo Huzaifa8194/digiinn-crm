@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Pause, Play, RotateCcw } from "lucide-react";
-import { LINES, THREAD, THREAD_LABEL, type Line } from "@/lib/stages";
+import { ArrowCounterClockwise, CursorClick, Pause, Play } from "@phosphor-icons/react";
+import { LINES, THREAD, type Line, type ThreadStage } from "@/lib/stages";
 import { fmtDay, fmtFull, short } from "@/lib/format";
 import { lineColor } from "@/components/marks";
+import { Illo } from "@/components/illustrations";
+import { Term } from "@/components/help";
 import type { WireData, WireStrand } from "@/lib/data/wire";
 
 const DAY = 86_400_000;
@@ -18,6 +20,39 @@ const PAD_T = 22;
 const PAD_B = 22;
 const STALL = 21;
 const LINE_ORDER = Object.keys(LINES) as Line[];
+
+/** The eight steps of a client's journey, in plain words. */
+const STEP: Record<ThreadStage, string> = {
+  signal: "First contact",
+  qualify: "Talking",
+  scope: "Proposal",
+  won: "Signed",
+  engage: "Working",
+  report: "Report",
+  retest: "Re-check",
+  renew: "Renew",
+};
+/** What each step means, for tooltips on the column headings. */
+const STEP_HINT: Record<ThreadStage, string> = {
+  signal: "They've just got in touch, or we've just reached out.",
+  qualify: "We're talking to understand what they need.",
+  scope: "We've agreed what to do and sent a price.",
+  won: "They said yes. Sales is handing the work over to delivery.",
+  engage: "Our team is doing the work.",
+  report: "The work is done and we're writing up or sending the report.",
+  retest: "We're checking that the client fixed what we found.",
+  renew: "The contract is coming up for renewal.",
+};
+/** Type of service, in plain words. */
+const LINE_WORD: Record<Line, string> = {
+  offensive: "Security testing",
+  grc: "Compliance (GRC)",
+  soc: "24/7 monitoring (SOC)",
+  infra: "Network & infrastructure",
+  appdata: "Data & apps",
+  product: "Our products",
+};
+const stepOf = (i: number) => STEP[THREAD[Math.max(0, Math.min(COLS - 1, i))]];
 
 /* ---------------------------------------------------------------------------
    Scoring: one strand at one date. Pure, so it can be memoised per scrub step.
@@ -340,21 +375,24 @@ export function Wire({ data }: { data: WireData }) {
 
   if (!data.strands.length) {
     return (
-      <section className="wire wire-blank" aria-label="The Wire">
-        <div className="empty">
-          <b>Nothing on the wire yet</b>
-          A strand appears the moment a deal or engagement is recorded against an account. Start one from the{" "}
-          <Link href="/pipeline">pipeline</Link>.
+      <section className="wire wire-blank" aria-label="Big picture">
+        <div className="empty-state">
+          <Illo name="wire" size={130} />
+          <b>Nothing to draw yet</b>
+          <p>A line appears here as soon as a client has a deal or a project. Add the first deal and come back to watch it move.</p>
+          <Link className="btn primary" href="/pipeline">
+            Go to Deals
+          </Link>
         </div>
       </section>
     );
   }
 
   return (
-    <section className={`wire${reduced ? " is-reduced" : ""}${playing ? " is-playing" : ""}`} aria-label="The Wire">
+    <section className={`wire${reduced ? " is-reduced" : ""}${playing ? " is-playing" : ""}`} aria-label="Big picture">
       {/* Filters */}
-      <div className="wire-filters" role="group" aria-label="Filter strands">
-        <span className="wire-flabel">Service line</span>
+      <div className="wire-filters" role="group" aria-label="Show only some clients">
+        <span className="wire-flabel">Type of service</span>
         {linesPresent.map((l) => (
           <button
             key={l}
@@ -363,12 +401,13 @@ export function Wire({ data }: { data: WireData }) {
             aria-pressed={lines.includes(l)}
             style={{ ["--c" as string]: lineColor(l) }}
             onClick={() => toggleLine(l)}
+            title={lines.includes(l) ? `Showing ${LINE_WORD[l]}. Press again to stop filtering by it.` : `Show only ${LINE_WORD[l]} clients`}
           >
-            {LINES[l].short}
+            {LINE_WORD[l]}
           </button>
         ))}
         <label className="wire-owner">
-          <span className="wire-flabel">Owner</span>
+          <span className="wire-flabel">Looked after by</span>
           <select className="select" value={owner} onChange={(e) => setOwner(e.target.value)}>
             <option value="">Everyone</option>
             {data.owners.map((o) => (
@@ -380,37 +419,37 @@ export function Wire({ data }: { data: WireData }) {
         </label>
         {filtersOn && (
           <button type="button" className="btn ghost sm wire-clear" onClick={clear}>
-            Clear filters
+            Show all clients
           </button>
         )}
       </div>
 
       {/* Figures, re-scored to the scrubbed date */}
-      <dl className="wire-figs" aria-label={`Figures as of ${dateLabel}`}>
-        <div>
-          <dt>As of</dt>
+      <dl className="wire-figs" aria-label={`Figures on ${dateLabel}`}>
+        <div title="The figures below are counted as they stood on this day. Drag the slider under the picture to change it.">
+          <dt>Showing</dt>
           <dd className="wire-asof">{dateLabel}</dd>
         </div>
-        <div>
-          <dt>Live strands</dt>
+        <div title="Clients with a deal or project that is still moving (not lost).">
+          <dt>Clients in progress</dt>
           <dd>{figures.live}</dd>
         </div>
-        <div className={figures.stalled ? "is-bad" : ""}>
-          <dt>Stalled · 21+ days quiet</dt>
+        <div className={figures.stalled ? "is-bad" : ""} title="Nobody has emailed, called or met them for more than three weeks. Their line turns red.">
+          <dt>Gone quiet (3+ weeks)</dt>
           <dd>{figures.stalled}</dd>
         </div>
-        <div className={figures.gate ? "is-gold" : ""}>
-          <dt>At the gate</dt>
+        <div className={figures.gate ? "is-gold" : ""} title="Signed work waiting at the gold bar for delivery to accept the handover.">
+          <dt>Waiting for handover</dt>
           <dd>{figures.gate}</dd>
         </div>
-        <div>
-          <dt>Won this quarter</dt>
+        <div title="The value of all work signed since the quarter (three months) began, in Pakistani rupees.">
+          <dt>Signed this quarter</dt>
           <dd>
             <small>PKR</small> {short(figures.won)}
           </dd>
         </div>
-        <div>
-          <dt>Renewals due · 30 days</dt>
+        <div title="Clients whose contract or licence ends within the next 30 days.">
+          <dt>Renewals due in 30 days</dt>
           <dd>{figures.renewals}</dd>
         </div>
       </dl>
@@ -419,8 +458,11 @@ export function Wire({ data }: { data: WireData }) {
       <div className="wire-scroll">
         <div className="wire-stages" style={{ width }} aria-hidden>
           {THREAD.map((t, i) => (
-            <div key={t} className={i === WON + 1 ? "after-gate" : undefined}>
-              <span>{THREAD_LABEL[t]}</span>
+            <div key={t} className={i === WON + 1 ? "after-gate" : undefined} title={`${STEP[t]}: ${STEP_HINT[t]}`}>
+              <span>
+                <em>{i + 1}</em>
+                {STEP[t]}
+              </span>
               <b>{figures.perStage[i]}</b>
             </div>
           ))}
@@ -428,15 +470,18 @@ export function Wire({ data }: { data: WireData }) {
         <div className="wire-field" ref={boxRef} style={{ height: H }}>
           {n === 0 ? (
             <div className="wire-none">
-              <b>No strands match these filters</b>
+              <Illo name="empty" size={110} />
+              <b>No clients match these filters</b>
+              <span>Try another type of service or person, or show everyone again.</span>
               <button type="button" className="btn sm" onClick={clear}>
-                Clear filters
+                Show all clients
               </button>
             </div>
           ) : figures.live === 0 ? (
             <div className="wire-none">
-              <b>Nothing on the wire on {dateLabel}</b>
-              <span>Move the scrubber forward to see the first strands arrive.</span>
+              <Illo name="wire" size={110} />
+              <b>No clients in progress on {dateLabel}</b>
+              <span>Drag the slider to the right, or press Play the quarter, to watch the first lines arrive.</span>
             </div>
           ) : null}
           <svg
@@ -445,7 +490,7 @@ export function Wire({ data }: { data: WireData }) {
             height={H}
             viewBox={`0 0 ${width} ${H}`}
             role="group"
-            aria-label={`${figures.live} account strands across Signal to Renew, as of ${dateLabel}`}
+            aria-label={`${figures.live} clients drawn as lines from first contact to renewal, on ${dateLabel}`}
           >
             <defs>
               <filter id="wire-glow" x="-10%" y="-40%" width="120%" height="180%">
@@ -539,7 +584,7 @@ export function Wire({ data }: { data: WireData }) {
 
             {/* Gate label and pile-up badge */}
             <text className="wire-gate-label" x={gateX} y={14} textAnchor="middle">
-              HANDOVER GATE
+              HANDOVER TO DELIVERY
             </text>
             {gateCount > 0 && gateTop !== null && (
               <g className="wire-badge" style={{ transform: `translate(${f1(gateX - 18)}px, ${f1(gateTop - 22)}px)` }} aria-hidden>
@@ -561,14 +606,20 @@ export function Wire({ data }: { data: WireData }) {
           type="button"
           className="btn primary wire-play"
           onClick={playToggle}
-          aria-label={playing ? "Pause the replay" : day >= data.days ? "Replay the quarter from the start" : "Play the quarter forward"}
+          aria-label={playing ? "Pause the replay" : day >= data.days ? "Play the quarter again from the first day" : "Play the quarter forward, day by day"}
         >
-          {playing ? <Pause aria-hidden strokeWidth={1.75} /> : day >= data.days ? <RotateCcw aria-hidden strokeWidth={1.75} /> : <Play aria-hidden strokeWidth={1.75} />}
-          {playing ? "Pause" : day >= data.days ? "Replay" : "Play"}
+          {playing ? (
+            <Pause size={18} weight="duotone" aria-hidden />
+          ) : day >= data.days ? (
+            <ArrowCounterClockwise size={18} weight="duotone" aria-hidden />
+          ) : (
+            <Play size={18} weight="duotone" aria-hidden />
+          )}
+          {playing ? "Pause" : "Play the quarter"}
         </button>
         <div className="wire-range">
-          <label htmlFor="wire-date" className="sr-only">
-            Date on the wire
+          <label htmlFor="wire-date" className="wire-range-label">
+            Replay this quarter: drag to see any day
           </label>
           <input
             id="wire-date"
@@ -585,7 +636,9 @@ export function Wire({ data }: { data: WireData }) {
             style={{ ["--p" as string]: `${data.days ? (day / data.days) * 100 : 100}%` }}
           />
           <div className="wire-range-ends" aria-hidden>
-            <span>{data.quarter} start · {fmtFull(new Date(data.start + DAY / 2))}</span>
+            <span>
+              {data.quarter} began · {fmtFull(new Date(data.start + DAY / 2))}
+            </span>
             <span>Today · {fmtFull(new Date(data.now))}</span>
           </div>
         </div>
@@ -597,31 +650,21 @@ export function Wire({ data }: { data: WireData }) {
         </output>
       </div>
 
-      <div className="wire-legend" aria-hidden>
-        <span>
-          <i className="wire-lg-thick" /> Thickness = value in play
-        </span>
-        <span>
-          <i className="wire-lg-ramp" /> Touched this week → quiet → ember after 21 days
-        </span>
-        <span>
-          <i className="wire-lg-gate" /> Handover gate: Won waits here until Delivery accepts
-        </span>
-      </div>
+      <Legend lines={linesPresent} />
 
       {/* Screen-reader table of every strand */}
       <table className="sr-only">
-        <caption>Account strands as of {dateLabel}</caption>
+        <caption>Every client on the big picture, on {dateLabel}</caption>
         <thead>
           <tr>
-            <th scope="col">Account</th>
-            <th scope="col">Service line</th>
-            <th scope="col">Owner</th>
-            <th scope="col">Started at</th>
-            <th scope="col">Now at</th>
-            <th scope="col">Value in play (PKR)</th>
-            <th scope="col">Days since last touch</th>
-            <th scope="col">At the handover gate</th>
+            <th scope="col">Client</th>
+            <th scope="col">Type of service</th>
+            <th scope="col">Looked after by</th>
+            <th scope="col">Started at step</th>
+            <th scope="col">Now at step</th>
+            <th scope="col">Work in progress worth (PKR)</th>
+            <th scope="col">Days since last contact</th>
+            <th scope="col">Waiting for handover</th>
             <th scope="col">Next step</th>
           </tr>
         </thead>
@@ -631,14 +674,14 @@ export function Wire({ data }: { data: WireData }) {
             .map((d) => (
             <tr key={d.s.id}>
               <th scope="row">{d.s.name}</th>
-              <td>{LINES[d.s.line].label}</td>
+              <td>{LINE_WORD[d.s.line]}</td>
               <td>{d.s.owner}</td>
-              <td>{THREAD_LABEL[THREAD[d.start]]}</td>
+              <td>{stepOf(d.start)}</td>
               <td>
-                {THREAD_LABEL[THREAD[d.cur]]} ({d.curStage})
+                {stepOf(d.cur)} ({d.curStage})
               </td>
               <td>{short(d.value)}</td>
-              <td>{d.lastTouch === null ? "No touches" : d.quiet}</td>
+              <td>{d.lastTouch === null ? "No contact recorded" : d.quiet}</td>
               <td>{d.gate ? "Yes" : "No"}</td>
               <td>{d.s.nextStep || "None set"}</td>
             </tr>
@@ -650,62 +693,149 @@ export function Wire({ data }: { data: WireData }) {
 }
 
 function quietText(d: Scored) {
-  if (d.lastTouch === null) return "No touches recorded";
-  if (d.quiet === 0) return "Touched today";
-  if (d.quiet === 1) return "Last touch yesterday";
-  return `Last touch ${d.quiet} days ago`;
+  if (d.lastTouch === null) return "No contact recorded yet";
+  if (d.quiet === 0) return "We were in touch today";
+  if (d.quiet === 1) return "Last contact yesterday";
+  return `Last contact ${d.quiet} days ago`;
 }
 
 function ariaFor(d: Drawn) {
   return [
     d.s.name,
-    LINES[d.s.line].short,
-    `${THREAD_LABEL[THREAD[d.cur]]}, ${d.curStage}`,
-    d.gate ? "waiting at the handover gate" : null,
-    `value in play PKR ${short(d.value)}`,
+    LINE_WORD[d.s.line],
+    `now at ${stepOf(d.cur)}, ${d.curStage}`,
+    d.gate ? "waiting for delivery to accept the handover" : null,
+    `work in progress worth PKR ${short(d.value)}`,
     quietText(d),
-    d.quiet > STALL ? "stalled" : null,
-    "opens the account",
+    d.quiet > STALL ? "gone quiet" : null,
+    "press Enter to open the client",
   ]
     .filter(Boolean)
     .join(", ");
 }
 
 function Tip({ d, width, H }: { d: Drawn; width: number; H: number }) {
-  const TW = 272;
+  const TW = 292;
   const left = d.x + TW + 24 > width ? d.x - TW - 16 : d.x + 16;
-  const top = Math.max(8, Math.min(H - 170, d.y - 24));
+  const top = Math.max(8, Math.min(H - 190, d.y - 24));
   const stalled = d.quiet > STALL;
   return (
     <div className="wire-tip" style={{ left, top, width: TW }} role="tooltip">
       <div className="wire-tip-h">
         <b>{d.s.name}</b>
         <span className="line-chip" style={{ ["--c" as string]: lineColor(d.s.line) }}>
-          {LINES[d.s.line].short}
+          {LINE_WORD[d.s.line]}
         </span>
       </div>
       <dl>
-        <dt>Owner</dt>
+        <dt>Looked after by</dt>
         <dd>{d.s.owner}</dd>
-        <dt>Now</dt>
+        <dt>Now at</dt>
         <dd>
-          {THREAD_LABEL[THREAD[d.cur]]} · {d.curStage}
-          {d.gate && <span className="tag wire-tag-gate">At the gate</span>}
+          Step {Math.max(0, d.cur) + 1}: {stepOf(d.cur)}
+          <span className="wire-tip-mute"> ({d.curStage})</span>
+          {d.gate && <span className="tag wire-tag-gate">Waiting for handover</span>}
         </dd>
-        <dt>Started</dt>
-        <dd>{THREAD_LABEL[THREAD[d.start]]}</dd>
+        <dt>Started at</dt>
+        <dd>{stepOf(d.start)}</dd>
         <dt>Next step</dt>
-        <dd>{d.s.nextStep || <span className="wire-tip-mute">None set</span>}</dd>
-        <dt>Last touch</dt>
+        <dd>{d.s.nextStep || <span className="wire-tip-mute">Nobody has set one yet</span>}</dd>
+        <dt>Last contact</dt>
         <dd className={stalled ? "is-bad" : undefined}>
           {stalled ? "! " : ""}
           {quietText(d)}
-          {stalled && <span className="tag stalled">Stalled</span>}
+          {stalled && <span className="tag stalled">Gone quiet</span>}
         </dd>
-        <dt>In play</dt>
+        <dt>Worth</dt>
         <dd className="num">PKR {short(d.value)}</dd>
       </dl>
-      <p className="wire-tip-f">Click or press Enter to open the account</p>
+      <p className="wire-tip-f">Click the line, or press Enter, to open this client</p>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+   Legend: how to read the picture, with small drawn samples
+   --------------------------------------------------------------------------- */
+
+function Legend({ lines }: { lines: Line[] }) {
+  const sample = lines[0] ?? "soc";
+  return (
+    <div className="wire-legend" role="note" aria-label="How to read the picture">
+      <div className="wl-item">
+        <svg className="wl-art" width="78" height="40" viewBox="0 0 78 40" aria-hidden>
+          <path d="M4 8 H74" stroke="var(--wire-ink)" strokeWidth="2" strokeLinecap="round" />
+          <path d="M4 19 H74" stroke="var(--wire-ink)" strokeWidth="5.5" strokeLinecap="round" />
+          <path d="M4 32 H74" stroke="var(--wire-ink)" strokeWidth="10" strokeLinecap="round" />
+        </svg>
+        <p>
+          <b>Thickness</b> = how much the work is worth. A thicker line is a bigger job.
+        </p>
+      </div>
+      <div className="wl-item wl-colours">
+        <svg className="wl-art" width="78" height="40" viewBox="0 0 78 40" aria-hidden>
+          {lines.slice(0, 4).map((l, i) => (
+            <path
+              key={l}
+              d={`M4 ${7 + i * 9} C 26 ${3 + i * 9}, 50 ${12 + i * 9}, 74 ${7 + i * 9}`}
+              stroke={lineColor(l)}
+              strokeWidth="3.5"
+              strokeLinecap="round"
+              fill="none"
+            />
+          ))}
+        </svg>
+        <div>
+          <p>
+            <b>Colour</b> = type of service:
+          </p>
+          <ul>
+            {lines.map((l) => (
+              <li key={l} style={{ ["--c" as string]: lineColor(l) }}>
+                {LINE_WORD[l]}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+      <div className="wl-item">
+        <svg className="wl-art" width="78" height="40" viewBox="0 0 78 40" aria-hidden>
+          <defs>
+            <linearGradient id="wl-fade" x1="0" x2="1" y1="0" y2="0">
+              <stop offset="0" stopColor={lineColor(sample)} />
+              <stop offset="0.4" stopColor={lineColor(sample)} stopOpacity="0.55" />
+              <stop offset="0.72" stopColor="var(--red)" />
+              <stop offset="1" stopColor="#7a1f12" />
+            </linearGradient>
+          </defs>
+          <path d="M4 18 H70" stroke="url(#wl-fade)" strokeWidth="6" strokeLinecap="round" />
+          <circle cx="70" cy="18" r="5" fill="#7a1f12" stroke="var(--black)" strokeWidth="1.5" />
+          <text x="4" y="36" className="wl-tiny">
+            today
+          </text>
+          <text x="74" y="36" textAnchor="end" className="wl-tiny">
+            3+ weeks
+          </text>
+        </svg>
+        <p>
+          <b>Fading to red</b> = no contact for 3+ weeks. Someone should get in touch.
+        </p>
+      </div>
+      <div className="wl-item">
+        <svg className="wl-art" width="78" height="40" viewBox="0 0 78 40" aria-hidden>
+          <rect x="44" y="2" width="4" height="36" fill="var(--gold)" className="wl-gate" />
+          <path d="M4 20 C 18 20, 26 20, 38 20" stroke={lineColor(sample)} strokeWidth="4" strokeLinecap="round" fill="none" />
+          <circle cx="38" cy="20" r="4.5" fill={lineColor(sample)} stroke="var(--black)" strokeWidth="1.5" />
+          <path d="M54 20 H74" stroke="var(--wire-soft)" strokeWidth="1.5" strokeDasharray="3 3" />
+        </svg>
+        <p>
+          <b>Gold bar</b> = <Term k="handover">handover</Term> from sales to delivery. Signed work waits here until delivery accepts it.
+        </p>
+      </div>
+      <p className="wl-tip">
+        <CursorClick size={16} weight="duotone" aria-hidden />
+        The dot at the end of each line shows where that client is now. Point at a line for details; click it to open the client.
+      </p>
     </div>
   );
 }

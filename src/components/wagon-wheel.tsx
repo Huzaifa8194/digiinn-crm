@@ -1,5 +1,7 @@
+import { CalendarX, ClipboardText, Key, ShieldCheck, ShieldWarning } from "@phosphor-icons/react/ssr";
+
 /**
- * The renewal radar drawn as a cricket wagon wheel. Each item is a shot from the pitch:
+ * Renewals drawn as a cricket wagon wheel. Each item is a shot from the pitch:
  * a spoke from the centre to a numbered blip. Nearer the boundary rope = sooner
  * (30 days or less sits on the rope). Colour says the reason; the number links to the list
  * beside the wheel, which carries the data for screen readers and for anyone who can't
@@ -11,12 +13,49 @@ export type WheelItem = { n: number; label: string; reason: string; kind: WheelK
 
 /* Spoke tints are lighter steps of the service-line colours so they read on pitch green (data series). */
 export const KIND_META: Record<WheelKind, { label: string; color: string; spoke: string; ink: string }> = {
-  licence: { label: "Licence", color: "var(--gold)", spoke: "var(--gold)", ink: "var(--black)" },
-  retest: { label: "Retest / pentest", color: "var(--l-offensive)", spoke: "#ff8a5e", ink: "var(--black)" },
-  audit: { label: "Audit", color: "var(--l-grc)", spoke: "#7ea6f4", ink: "#fff" },
-  contract: { label: "Contract end", color: "var(--l-soc)", spoke: "#3fd2c4", ink: "var(--black)" },
-  findings: { label: "Open findings", color: "var(--red)", spoke: "#ff7a88", ink: "#fff" },
+  licence: { label: "Licence ending", color: "var(--gold)", spoke: "var(--gold)", ink: "var(--black)" },
+  retest: { label: "Security test due", color: "var(--l-offensive)", spoke: "#ff8a5e", ink: "var(--black)" },
+  audit: { label: "Client's audit", color: "var(--l-grc)", spoke: "#7ea6f4", ink: "#fff" },
+  contract: { label: "Contract ending", color: "var(--l-soc)", spoke: "#3fd2c4", ink: "var(--black)" },
+  findings: { label: "Open security problems", color: "var(--red)", spoke: "#ff7a88", ink: "#fff" },
 };
+
+const KIND_ICON = { licence: Key, retest: ShieldCheck, audit: ClipboardText, contract: CalendarX, findings: ShieldWarning } as const;
+
+/** A friendly icon for the reason, tinted with the reason's colour. Decorative: the words beside it carry the meaning. */
+export function KindIcon({ kind, size = 18 }: { kind: WheelKind; size?: number }) {
+  const Icon = KIND_ICON[kind];
+  return (
+    <span
+      aria-hidden
+      title={KIND_META[kind].label}
+      style={{
+        width: size + 12,
+        height: size + 12,
+        borderRadius: 8,
+        display: "inline-grid",
+        placeItems: "center",
+        flex: "none",
+        background: `color-mix(in srgb, ${KIND_META[kind].color} 18%, var(--paper))`,
+        color: kind === "licence" ? "var(--gold-shadow)" : KIND_META[kind].color,
+      }}
+    >
+      <Icon size={size} weight="duotone" />
+    </span>
+  );
+}
+
+/** Days left as a coloured badge with words: red when late or within 2 weeks, amber within 45 days, green after. */
+export function DaysBadge({ days }: { days: number }) {
+  const tone = days < 0 ? "late" : days <= 14 ? "soon" : days <= 45 ? "near" : "far";
+  const text = days < 0 ? `${-days} day${days === -1 ? "" : "s"} late` : days === 0 ? "Today" : `${days} day${days === 1 ? "" : "s"} left`;
+  return (
+    <span className={`days-badge ${tone}`}>
+      {days < 0 ? "! " : ""}
+      {text}
+    </span>
+  );
+}
 
 export const KIND_ORDER: WheelKind[] = ["licence", "retest", "audit", "contract", "findings"];
 
@@ -56,7 +95,10 @@ export function WheelLegend({ kinds = KIND_ORDER }: { kinds?: WheelKind[] }) {
   );
 }
 
-const dayWord = (d: number) => (d < 0 ? `${-d} days overdue` : d === 0 ? "due today" : `in ${d} days`);
+const dayWord = (d: number) => (d < 0 ? `${-d} days late` : d === 0 ? "due today" : `in ${d} days`);
+
+/** The one-line caption that goes under every wheel. */
+export const WHEEL_CAPTION = "The closer a dot is to the edge, the sooner it needs attention.";
 
 export function WagonWheel({ items, size = 282, horizon = 90 }: { items: WheelItem[]; size?: number; horizon?: number }) {
   const c = size / 2;
@@ -82,9 +124,9 @@ export function WagonWheel({ items, size = 282, horizon = 90 }: { items: WheelIt
 
   const soonest = items.reduce<WheelItem | null>((m, it) => (!m || it.days < m.days ? it : m), null);
   const summary = items.length
-    ? `Renewal radar: ${items.length} account${items.length === 1 ? "" : "s"} due within ${horizon} days. ` +
+    ? `Renewals: ${items.length} client${items.length === 1 ? "" : "s"} need attention within ${horizon} days. ` +
       `Most urgent: ${soonest!.label}, ${soonest!.reason.toLowerCase()}, ${dayWord(soonest!.days)}. The numbered list beside the wheel has every item.`
-    : `Renewal radar: nothing due within ${horizon} days.`;
+    : `Renewals: nothing due within ${horizon} days.`;
 
   return (
     <svg
@@ -111,7 +153,7 @@ export function WagonWheel({ items, size = 282, horizon = 90 }: { items: WheelIt
           textAnchor="middle"
           style={{ fill: "var(--green-mute)", font: `600 ${size >= 400 ? 10 : 8.5}px var(--f-label)`, letterSpacing: "0.08em" }}
         >
-          {b}D
+          {size >= 400 ? `${b} days` : `${b}d`}
         </text>
       ))}
       {/* The pitch */}

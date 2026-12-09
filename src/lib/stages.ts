@@ -136,10 +136,10 @@ export const PRODUCTS = ["ShadowAD", "SysBastion", "AEGIS-SHIELD", "AppSiege", "
 
 export const BALLS = {
   ".": { label: "No reply", short: "•" },
-  "1": { label: "Small progress", short: "1" },
-  "2": { label: "Progress", short: "2" },
+  "1": { label: "Small step", short: "1" },
+  "2": { label: "Good step", short: "2" },
   "4": { label: "Meeting held", short: "4" },
-  "6": { label: "Proposal accepted / PO", short: "6" },
+  "6": { label: "Signed / accepted", short: "6" },
   W: { label: "Gone quiet", short: "W" },
 } as const;
 export type Ball = keyof typeof BALLS;

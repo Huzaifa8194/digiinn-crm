@@ -6,7 +6,7 @@ export function Over({ balls }: { balls: (Ball | null)[] }) {
   const six: (Ball | null)[] = [...Array(Math.max(0, 6 - balls.length)).fill(null), ...balls.slice(-6)];
   const label = six.filter(Boolean).map((b) => BALLS[b as Ball].label).join(", ");
   return (
-    <span className="over" role="img" aria-label={label ? `Last touches: ${label}` : "No touches yet"}>
+    <span className="over" role="img" aria-label={label ? `Recent contact, oldest to newest: ${label}` : "No contact logged yet"} title={label ? `Recent contact, oldest to newest: ${label}` : "No contact logged yet"}>
       {six.map((b, i) => (
         <BallMark key={i} ball={b} latest={i === 5 && b !== null} />
       ))}
@@ -27,8 +27,8 @@ export function BallMark({ ball, latest }: { ball: Ball | null; latest?: boolean
 export function BallLegend() {
   return (
     <span className="ball-legend">
-      <BallMark ball="." /> no reply <BallMark ball="1" /> progress <BallMark ball="4" /> meeting <BallMark ball="6" /> PO{" "}
-      <BallMark ball="W" /> gone quiet
+      Recent contact, oldest to newest: <BallMark ball="." /> no reply <BallMark ball="1" /> small step <BallMark ball="4" /> meeting{" "}
+      <BallMark ball="6" /> signed / accepted <BallMark ball="W" /> gone quiet
     </span>
   );
 }
@@ -52,9 +52,15 @@ export function LineChip({ line, product }: { line: Line; product?: string | nul
 }
 
 export function CallMark({ call }: { call: "commit" | "best" | "pipeline" }) {
-  const label = call === "commit" ? "Commit" : call === "best" ? "Best case" : "Pipeline";
+  const label = call === "commit" ? "Sure" : call === "best" ? "Likely" : "Early";
+  const why =
+    call === "commit"
+      ? "Sure: the salesperson expects this to be signed this quarter"
+      : call === "best"
+        ? "Likely: good chance, not certain yet"
+        : "Early: still a first conversation";
   return (
-    <span className="call">
+    <span className="call" title={why}>
       <i className={`call-mark ${call}`} aria-hidden />
       {label}
     </span>

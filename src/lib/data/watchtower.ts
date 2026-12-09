@@ -6,7 +6,7 @@ import { verifyAuditChain } from "../audit";
 import { IDLE_MS } from "../auth/session";
 
 /**
- * Security and access data: Watchtower posture, the audit log, sessions, and the people list.
+ * Security and access data: Security log (Watchtower) posture, the audit log, sessions, and the people list.
  * Admin-only callers (Watchtower, People & access) except getMyAccess, which is scoped to one user.
  */
 
@@ -47,6 +47,78 @@ export function shortUa(ua: string): string {
             ? "Linux"
             : "";
   return os ? `${browser} · ${os}` : browser;
+}
+
+/** What kind of device a browser runs on, for a friendly icon. */
+export type DeviceKind = "phone" | "tablet" | "desktop" | "script";
+export function deviceKind(ua: string): DeviceKind {
+  if (!ua) return "desktop";
+  if (/iPad|Tablet/.test(ua) || (/Android/.test(ua) && !/Mobile/.test(ua))) return "tablet";
+  if (/iPhone|Android|Mobile/.test(ua)) return "phone";
+  if (/curl|wget|python|node/i.test(ua)) return "script";
+  return "desktop";
+}
+
+/**
+ * Activity-record action codes in plain words. Unknown codes fall back to a readable version of the code,
+ * so new actions added elsewhere still show something sensible.
+ */
+const ACTION_WORDS: Record<string, string> = {
+  "login.ok": "Signed in",
+  "login.password_ok": "Password accepted, waiting for phone code",
+  "login.fail": "Wrong password",
+  "login.locked": "Tried to sign in while locked out",
+  "login.rate_limited": "Too many tries, slowed down",
+  logout: "Signed out",
+  "mfa.enrolled": "Set up phone sign-in",
+  "mfa.fail": "Wrong phone code",
+  "mfa.recovery_regenerated": "Made new backup codes",
+  "stepup.ok": "Confirmed it's them",
+  "stepup.fail": "Wrong code when confirming it's them",
+  "password.changed": "Changed their password",
+  "session.end": "Signed one device out",
+  "session.end_all": "Signed someone out everywhere",
+  "session.end_others": "Signed out their other devices",
+  "user.create": "Added a person",
+  "user.role": "Changed someone's role",
+  "user.deactivate": "Switched off someone's account",
+  "user.reactivate": "Switched someone's account back on",
+  "user.unlock": "Unlocked someone's sign-in",
+  "user.reset_access": "Reset someone's access",
+  "export.audit_log": "Downloaded the activity record",
+  "findings.view": "Looked at security problems found",
+  "finding.add": "Recorded a security problem",
+  "finding.status": "Updated a security problem",
+  "lead.intake": "New enquiry arrived",
+  "lead.intake_rejected": "Website enquiry blocked (spam or invalid)",
+  "lead.status": "Changed an enquiry's status",
+  "lead.assign": "Gave an enquiry to someone",
+  "lead.touch": "Noted contact on an enquiry",
+  "lead.convert": "Turned an enquiry into a deal",
+  "deal.create": "Created a deal",
+  "deal.stage": "Moved a deal to another step",
+  "deal.call": "Changed a deal's confidence",
+  "deal.next_step": "Set a deal's next step",
+  "deal.touch": "Noted contact on a deal",
+  "deal.handover.accept": "Accepted a handover",
+  "deal.handover.reject": "Sent a handover back",
+  "proposal.approve": "Approved a proposal",
+  "account.create": "Added a client",
+  "account.update": "Updated a client",
+  "account.touch": "Noted contact with a client",
+  "account.next_step": "Set a client's next step",
+  "account.health": "Changed a client's health",
+  "contact.create": "Added a person at a client",
+  "engagement.create": "Started a project",
+  "engagement.denied": "Was refused access to a project",
+  "assignment.add": "Added someone to a project",
+  "assignment.remove": "Took someone off a project",
+};
+export function plainAction(action: string): string {
+  if (ACTION_WORDS[action]) return ACTION_WORDS[action];
+  if (action.startsWith("gate.override")) return "Skipped a safety check (override)";
+  const words = action.replace(/[._]/g, " ").trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /* ---------------------------------------------------------------------------
@@ -121,7 +193,7 @@ export async function getActiveSessions(now = new Date()) {
     .innerJoin(schema.users, eq(schema.users.id, s.userId))
     .where(and(gt(s.expiresAt, now), gt(s.lastSeenAt, new Date(now.getTime() - IDLE_MS))))
     .orderBy(asc(schema.users.name), desc(s.lastSeenAt));
-  return rows.map((r) => ({ ...r, device: shortUa(r.userAgent) }));
+  return rows.map((r) => ({ ...r, device: shortUa(r.userAgent), kind: deviceKind(r.userAgent) }));
 }
 
 /** findings.view entries by someone neither assigned to nor leading that engagement. */
@@ -291,5 +363,5 @@ export async function getMySessions(userId: string, now = new Date()) {
     .from(s)
     .where(and(eq(s.userId, userId), gt(s.expiresAt, now), gt(s.lastSeenAt, new Date(now.getTime() - IDLE_MS))))
     .orderBy(desc(s.lastSeenAt));
-  return rows.map((r) => ({ ...r, device: shortUa(r.userAgent) }));
+  return rows.map((r) => ({ ...r, device: shortUa(r.userAgent), kind: deviceKind(r.userAgent) }));
 }

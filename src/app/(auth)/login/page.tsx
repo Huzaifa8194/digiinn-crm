@@ -10,12 +10,17 @@ export default async function LoginPage() {
   if (s?.mfaPassed) redirect("/pipeline");
   return (
     <>
+      <ol className="auth-steps" aria-label="Signing in takes two steps">
+        <li className="now">Email and password</li>
+        <li>Code from your phone</li>
+      </ol>
       <h2>Sign in</h2>
-      <p className="hint">Use your Digiinn360 account. You&apos;ll confirm with your authenticator app next.</p>
+      <p className="hint">Use the work email and password your admin gave you. Next, you&apos;ll type a 6-digit code from your phone.</p>
       <LoginForm action={loginAction} />
-      <p className="hint" style={{ marginTop: 22 }}>
-        Locked out or lost your phone? Ask an admin to reset your access. Password resets are never sent by email.
-      </p>
+      <div className="auth-help">
+        <b>Trouble signing in?</b>
+        <span>Forgot your password or lost your phone? Ask an admin to reset your access. We never send passwords by email, so ignore any email that asks for yours.</span>
+      </div>
     </>
   );
 }
