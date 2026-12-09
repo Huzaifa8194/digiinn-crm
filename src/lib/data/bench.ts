@@ -88,7 +88,8 @@ export type BenchAssignment = {
   engagementId: string;
   ref: string;
   title: string;
-  account: string;
+  /** Client name; null when the viewer isn't on this project (the name is hidden). */
+  account: string | null;
   type: string;
   role: string;
   startDate: string;
@@ -175,6 +176,10 @@ export async function getBench(viewer: { id: string; role: string }): Promise<Be
     own.forEach((r) => mine.add(r.id));
     rows.forEach((r) => r.leadUserId === viewer.id && mine.add(r.engagementId));
   }
+  // Non-admins see client names and project titles only for projects they lead or are on; the rest
+  // keep their ref and booked days but read "Client project". Done here so hidden names never reach the browser.
+  const named = (engagementId: string) => viewer.role === "admin" || mine.has(engagementId);
+  const HIDDEN_TITLE = "Client project";
 
   const benchRows: BenchRow[] = people.map((p) => {
     const capacity = Number(p.capacity);
@@ -190,7 +195,7 @@ export async function getBench(viewer: { id: string; role: string }): Promise<Be
         const e = Math.min(mon + 4, dayNum(r.windowEnd));
         if (e < s) continue;
         seen.add(r.engagementId);
-        windows.push({ ref: r.ref, title: r.title, left: ((s - mon) / 5) * 100, width: ((e - s + 1) / 5) * 100 });
+        windows.push({ ref: r.ref, title: named(r.engagementId) ? r.title : HIDDEN_TITLE, left: ((s - mon) / 5) * 100, width: ((e - s + 1) / 5) * 100 });
       }
       return { booked, load: capacity > 0 ? booked / capacity : booked > 0 ? 99 : 0, windows };
     });
@@ -204,14 +209,14 @@ export async function getBench(viewer: { id: string; role: string }): Promise<Be
         id: r.id,
         engagementId: r.engagementId,
         ref: r.ref,
-        title: r.title,
-        account: r.account,
+        title: named(r.engagementId) ? r.title : HIDDEN_TITLE,
+        account: named(r.engagementId) ? r.account : null,
         type: r.type,
         role: r.role,
         startDate: r.startDate,
         endDate: r.endDate,
         daysPerWeek: Number(r.daysPerWeek),
-        canOpen: viewer.role === "admin" || mine.has(r.engagementId),
+        canOpen: named(r.engagementId),
       })),
     };
   });

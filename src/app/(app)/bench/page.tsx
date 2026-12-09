@@ -56,6 +56,7 @@ export default async function BenchPage() {
           "A gold line along the bottom of a box means a security test is running that week.",
           "Tap a name to see which projects they're booked on.",
           "People are booked from a project's page, in “Who's working on it”.",
+          ...(user.role === "admin" ? [] : ["Projects you're not on show as “Client project”: you see the booked days, not the client."]),
         ]}
       />
 

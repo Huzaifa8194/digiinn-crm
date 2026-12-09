@@ -31,7 +31,7 @@ function DeviceIcon({ kind }: { kind: DeviceKind }) {
 }
 
 export default async function AccountPage({ searchParams }: { searchParams: Promise<{ change?: string }> }) {
-  const user = await requireUser();
+  const user = await requireUser({ allowMustChange: true });
   const sp = await searchParams;
   const db = await getDb();
   const [[me], sessions] = await Promise.all([

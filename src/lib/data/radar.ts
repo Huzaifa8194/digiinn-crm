@@ -5,12 +5,18 @@ import { PRODUCTS, type Line } from "@/lib/stages";
 import { daysFrom, fmtDate } from "@/lib/format";
 import type { Role } from "@/lib/auth/rbac";
 import { addDaysIso, todayIso } from "@/app/(app)/deals/rules";
+import { canSeeAccount } from "@/lib/data/accounts";
 import type { WheelKind } from "@/components/wagon-wheel";
 
 /**
  * Renewal radar: every account that needs attention soon, with the reason in words.
  * Sources: licence / SOC contract end, account renewal date, last pentest > 10 months,
  * the client's next audit, open or failed-retest critical/high findings, and retest windows closing.
+ *
+ * Who sees what: contract, licence, renewal, audit and pentest-age items are shown to everyone.
+ * Items built from findings or retest windows (`fnd:` / `rtw:`) are shown to admins, and to delivery
+ * only for clients they own or work on (lead or assigned on one of the client's engagements).
+ * Sales never get them: they must not learn which clients have open critical/high findings.
  */
 
 export type RadarItem = {
@@ -58,7 +64,16 @@ const productIn = (s: string) => PRODUCTS.find((p) => s.toLowerCase().includes(p
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const ends = (d: number) => (d < 0 ? `ended ${-d} day${d === -1 ? "" : "s"} ago` : d === 0 ? "ends today" : `ends in ${d} day${d === 1 ? "" : "s"}`);
 
-export async function getRadar(viewer: { role: Role }, horizon = 120): Promise<RadarItem[]> {
+export type RadarViewer = { id: string; role: Role };
+
+/** Item kinds built from findings or retest windows: restricted to admins and the client's project team. */
+const SENSITIVE = new Set(["fnd", "rtw"]);
+
+/**
+ * @param opts.neutralWording Word findings items without counts or titles (used when the reason is
+ *   copied into a renewal deal that sales will read). Visibility still follows `viewer`.
+ */
+export async function getRadar(viewer: RadarViewer, horizon = 120, opts: { neutralWording?: boolean } = {}): Promise<RadarItem[]> {
   const db = await getDb();
   const today = todayIso();
   const e = schema.engagements;
@@ -247,8 +262,8 @@ export async function getRadar(viewer: { role: Role }, horizon = 120): Promise<R
     let reason: string;
     let plainText: string;
     let detail: string | null = null;
-    if (viewer.role === "sales") {
-      // Sales never see findings: say that a follow-up is needed, nothing more.
+    if (viewer.role === "sales" || opts.neutralWording) {
+      // Neutral wording: say that a follow-up is needed, nothing more (no counts, no titles).
       reason = "High-risk findings still open from the last test";
       plainText = "Serious security problems from the last test are still open";
     } else {
@@ -256,7 +271,7 @@ export async function getRadar(viewer: { role: Role }, horizon = 120): Promise<R
       reason = `${parts} open${failed ? ` (${plural(failed, "failed retest")})` : ""}`;
       const words = [crit ? `${crit} critical` : "", high ? `${high} high-risk` : ""].filter(Boolean).join(" and ");
       plainText = `${words} security problem${list.length === 1 ? "" : "s"} still open${failed ? `, ${failed} fix${failed === 1 ? "" : "es"} failed the re-check` : ""}`;
-      if (viewer.role === "admin") detail = list.map((f) => `${f.code} ${f.title}`).join("; ");
+      if (viewer.role === "admin" && !opts.neutralWording) detail = list.map((f) => `${f.code} ${f.title}`).join("; ");
     }
     drafts.push({
       key: `fnd:${accountId}`,
@@ -297,7 +312,22 @@ export async function getRadar(viewer: { role: Role }, horizon = 120): Promise<R
     });
   }
 
-  const items = drafts
+  // Findings and retest-window items: admin sees all; delivery only for clients they own or work on;
+  // sales (and anyone else) never.
+  let visible = drafts;
+  if (viewer.role !== "admin") {
+    const allowed = new Set<string>();
+    if (viewer.role === "delivery") {
+      const ids = [...new Set(drafts.filter((x) => SENSITIVE.has(x.key.slice(0, 3))).map((x) => x.accountId))];
+      const seen = await Promise.all(ids.map((id) => canSeeAccount(viewer, id)));
+      ids.forEach((id, i) => {
+        if (seen[i]) allowed.add(id);
+      });
+    }
+    visible = drafts.filter((x) => !SENSITIVE.has(x.key.slice(0, 3)) || allowed.has(x.accountId));
+  }
+
+  const items = visible
     .map(({ say, ...x }) => {
       const days = daysFrom(x.due) ?? 0;
       const cover = COVER[x.key.slice(0, 3)];

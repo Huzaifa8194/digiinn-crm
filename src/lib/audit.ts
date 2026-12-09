@@ -47,11 +47,17 @@ export async function audit(e: AuditEntry): Promise<void> {
   });
 }
 
-/** Recomputes the chain; returns the id of the first broken row, or null if intact. */
-export async function verifyAuditChain(): Promise<number | null> {
+/**
+ * Recomputes the chain over the most recent `window` entries (default 5,000) and returns the id
+ * of the first broken row, or null if intact. Bounded so the Security log stays fast even if
+ * someone floods anonymous endpoints; the first row in the window is anchored to its stored
+ * prev_hash, and every row after it must chain exactly.
+ */
+export async function verifyAuditChain(window = 5000): Promise<number | null> {
   const db = await getDb();
-  const rows = await db.select().from(schema.auditLog).orderBy(schema.auditLog.id);
-  let prev = "genesis";
+  const rows = (await db.select().from(schema.auditLog).orderBy(desc(schema.auditLog.id)).limit(window)).reverse();
+  if (!rows.length) return null;
+  let prev = rows[0].prevHash;
   for (const r of rows) {
     const { prevHash, hash, ...withId } = r;
     const rest = Object.fromEntries(Object.entries(withId).filter(([k]) => k !== "id"));

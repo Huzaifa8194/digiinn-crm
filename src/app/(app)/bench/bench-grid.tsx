@@ -135,7 +135,7 @@ export function BenchGrid({ weeks, rows }: { weeks: BenchWeek[]; rows: BenchRow[
                               )}
                               <span className="asg-t">
                                 <b>{a.title}</b>
-                                <small>{a.account}</small>
+                                {a.account ? <small>{a.account}</small> : <small className="mute">Not one of your projects</small>}
                               </span>
                               <span className={`tag ${a.role === "lead" ? "won" : "neutral"}`}>{ROLE_WORD[a.role] ?? a.role}</span>
                               <span className="num asg-d">

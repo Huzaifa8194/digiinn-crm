@@ -25,6 +25,12 @@ export async function GET(req: NextRequest) {
   if (!s) return NextResponse.redirect(new URL("/login", url));
   if (!s.user.totpEnabled) return NextResponse.redirect(new URL("/enroll", url));
   if (!s.mfaPassed) return NextResponse.redirect(new URL("/login/verify", url));
+  if (s.user.mustChangePassword) return NextResponse.redirect(new URL("/account?change=1", url));
+  // Downloads only from our own pages (Fetch Metadata): a link on another site can't trigger one.
+  const site = req.headers.get("sec-fetch-site");
+  if (site && site !== "same-origin" && site !== "none") {
+    return new NextResponse("Start the download from the Security log page.", { status: 403, headers: { "Cache-Control": "no-store" } });
+  }
   if (!can(s.user.role, "watchtower") || !can(s.user.role, "export")) {
     return new NextResponse("Exports are for admins only.", { status: 403, headers: { "Cache-Control": "no-store" } });
   }

@@ -14,7 +14,7 @@ import { WelcomeTour } from "@/components/welcome-tour";
 export const dynamic = "force-dynamic";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const user = await requireUser();
+  const user = await requireUser({ allowMustChange: true });
   const db = await getDb();
 
   const [chase, [{ newLeads }], [{ pending }], live] = await Promise.all([

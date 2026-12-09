@@ -1,39 +1,86 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/db";
 import { audit } from "../audit";
 import { hit, clear } from "../ratelimit";
-import { dummyHash, hashPassword, passwordProblem, verifyPassword } from "./password";
-import { checkTotp, newRecoveryCodes, newTotpSecret, uriFromEnc, consumeRecoveryCode } from "./totp";
+import { breachCount, dummyHash, hashPassword, passwordProblem, verifyPassword } from "./password";
+import { checkTotp, newRecoveryCodes, newTotpSecret, uriFromEnc, recoveryHash } from "./totp";
+import { safeNext } from "./safe";
 import { createSession, destroySession, getSession, markStepUp, requestMeta, upgradeSession } from "./session";
 
 export type FormState = { error?: string; ok?: string; codes?: string[] } | undefined;
 
-/** Checks a TOTP code and burns its time-step so the same code can't be used twice. */
+/**
+ * Checks a TOTP code and burns its time-step so the same code can't be used twice.
+ * The burn is one conditional UPDATE, so two simultaneous requests can't both use one code.
+ */
 async function acceptTotp(user: { id: string; email: string; totpSecretEnc: string | null; totpLastStep: number }, code: string) {
   if (!user.totpSecretEnc) return false;
   const step = checkTotp(user.totpSecretEnc, code, user.email);
   if (step === null || step <= user.totpLastStep) return false;
   const db = await getDb();
-  await db.update(schema.users).set({ totpLastStep: step }).where(eq(schema.users.id, user.id));
-  return true;
+  const won = await db
+    .update(schema.users)
+    .set({ totpLastStep: step })
+    .where(and(eq(schema.users.id, user.id), lt(schema.users.totpLastStep, step)))
+    .returning({ id: schema.users.id });
+  return won.length === 1;
 }
 
-const LOCK_AFTER = 5;
+/** Spends a backup code atomically (jsonb array minus that hash). Returns codes left, or null. */
+async function spendRecoveryCode(userId: string, code: string): Promise<number | null> {
+  const h = recoveryHash(code);
+  const db = await getDb();
+  const res = await db.execute<{ left: number }>(sql`
+    update users set recovery_codes = recovery_codes - ${h}::text
+    where id = ${userId} and recovery_codes @> ${JSON.stringify([h])}::jsonb
+    returning jsonb_array_length(recovery_codes) as left`);
+  const rows = (res as unknown as { rows: { left: number }[] }).rows;
+  return rows.length ? Number(rows[0].left) : null;
+}
+
+/** Wrong second-factor codes count toward an account lock; at 5 the half-signed-in session ends. */
+const MFA_LOCK_AFTER = 5;
+async function recordMfaFailure(userId: string, email: string, action: "mfa.fail" | "stepup.fail") {
+  const db = await getDb();
+  const [row] = await db
+    .update(schema.users)
+    .set({ failedLogins: sql`${schema.users.failedLogins} + 1` })
+    .where(eq(schema.users.id, userId))
+    .returning({ fails: schema.users.failedLogins });
+  const fails = row?.fails ?? 0;
+  await audit({ action, actorId: userId, actorEmail: email, detail: `code failure ${fails}`, ...(await requestMeta()) });
+  if (fails >= MFA_LOCK_AFTER) {
+    const lockMin = Math.min(60, 2 ** (fails - MFA_LOCK_AFTER) * 5); // 5, 10, 20, 40, 60 minutes
+    await db.update(schema.users).set({ lockedUntil: new Date(Date.now() + lockMin * 60_000) }).where(eq(schema.users.id, userId));
+    await db.execute(sql`delete from sessions where user_id = ${userId}`);
+    await audit({ action: "login.locked_mfa", actorId: userId, actorEmail: email, detail: `locked ${lockMin} min after ${fails} wrong codes`, ...(await requestMeta()) });
+    return true;
+  }
+  return false;
+}
+
 const GENERIC = "That email and password don't match an active account.";
 
 export async function loginAction(_: FormState, form: FormData): Promise<FormState> {
   const parsed = z
-    .object({ email: z.email().max(254), password: z.string().min(1).max(128) })
+    .object({ email: z.email().max(254), password: z.string().min(1).max(256) })
     .safeParse({ email: String(form.get("email") ?? "").trim().toLowerCase(), password: form.get("password") });
   if (!parsed.success) return { error: "Enter your work email and password." };
   const { email, password } = parsed.data;
   const meta = await requestMeta();
 
-  if (!(await hit(`login:ip:${meta.ip}`, 30, 15 * 60)) || !(await hit(`login:acct:${email}`, 10, 15 * 60))) {
+  // Three limits (OWASP ASVS V6.3): per device, per account from this device (strict), and per
+  // account overall (loose). Wrong passwords never lock the account itself, so nobody can lock
+  // a colleague out just by typing their email wrongly on purpose.
+  const ok3 =
+    (await hit(`login:ip:${meta.ip}`, 30, 15 * 60)) &&
+    (await hit(`login:acct-ip:${email}:${meta.ip}`, 8, 15 * 60)) &&
+    (await hit(`login:acct:${email}`, 60, 60 * 60));
+  if (!ok3) {
     await audit({ action: "login.rate_limited", actorEmail: email, ...meta });
     return { error: "Too many attempts. Wait 15 minutes and try again." };
   }
@@ -45,25 +92,23 @@ export async function loginAction(_: FormState, form: FormData): Promise<FormSta
     await audit({ action: "login.fail", actorEmail: email, detail: "unknown email", ...meta });
     return { error: GENERIC };
   }
+  // Always run the hash, even for a locked or deactivated account, so timing reveals nothing.
+  const passwordOk = await verifyPassword(user.passwordHash, password);
   if (user.lockedUntil && user.lockedUntil > new Date()) {
+    // Locked only after repeated wrong phone codes (someone has the password). Same message as a wrong password.
     await audit({ action: "login.locked", actorId: user.id, actorEmail: email, ...meta });
-    return { error: "This account is locked for a few minutes after repeated failures." };
+    return { error: GENERIC };
   }
-  const ok = user.active && (await verifyPassword(user.passwordHash, password));
-  if (!ok) {
-    const fails = user.failedLogins + 1;
-    // Exponential lockout after 5 failures: 1, 2, 4, 8 … minutes, capped at 1 hour.
-    const lockMin = fails >= LOCK_AFTER ? Math.min(60, 2 ** (fails - LOCK_AFTER)) : 0;
-    await db
-      .update(schema.users)
-      .set({ failedLogins: fails, lockedUntil: lockMin ? new Date(Date.now() + lockMin * 60_000) : null })
-      .where(eq(schema.users.id, user.id));
-    await audit({ action: "login.fail", actorId: user.id, actorEmail: email, detail: `failure ${fails}`, ...meta });
+  if (!user.active || !passwordOk) {
+    await audit({ action: "login.fail", actorId: user.id, actorEmail: email, detail: user.active ? "wrong password" : "inactive", ...meta });
     return { error: GENERIC };
   }
 
-  await db.update(schema.users).set({ failedLogins: 0, lockedUntil: null }).where(eq(schema.users.id, user.id));
-  await clear(`login:acct:${email}`);
+  await clear(`login:acct-ip:${email}:${meta.ip}`);
+  // Not enrolled yet: drop any half-finished setup secret, so a secret someone saw earlier can't be reused.
+  if (!user.totpEnabled && user.totpSecretEnc) {
+    await db.update(schema.users).set({ totpSecretEnc: null }).where(eq(schema.users.id, user.id));
+  }
   await createSession(user.id, false);
   await audit({ action: "login.password_ok", actorId: user.id, actorEmail: email, ...meta });
   redirect(user.totpEnabled ? "/login/verify" : "/enroll");
@@ -79,20 +124,23 @@ export async function verifyAction(_: FormState, form: FormData): Promise<FormSt
   let passed = await acceptTotp(s.user, code);
   let via = "totp";
   if (!passed && code.includes("-")) {
-    const left = consumeRecoveryCode(s.user.recoveryCodes, code);
-    if (left) {
-      await db.update(schema.users).set({ recoveryCodes: left }).where(eq(schema.users.id, s.userId));
+    const left = await spendRecoveryCode(s.userId, code);
+    if (left !== null) {
       passed = true;
-      via = `recovery code (${left.length} left)`;
+      via = `recovery code (${left} left)`;
     }
   }
   if (!passed) {
-    await audit({ action: "mfa.fail", actorId: s.userId, actorEmail: s.user.email, ...meta });
+    const locked = await recordMfaFailure(s.userId, s.user.email, "mfa.fail");
+    if (locked) {
+      await destroySession();
+      redirect("/login");
+    }
     return { error: "That code didn't work. Codes change every 30 seconds." };
   }
   await clear(`totp:${s.userId}`);
-  await upgradeSession();
-  await db.update(schema.users).set({ lastLoginAt: new Date() }).where(eq(schema.users.id, s.userId));
+  await upgradeSession({ codeJustChecked: true });
+  await db.update(schema.users).set({ lastLoginAt: new Date(), failedLogins: 0, lockedUntil: null }).where(eq(schema.users.id, s.userId));
   await audit({ action: "login.ok", actorId: s.userId, actorEmail: s.user.email, detail: via, ...meta });
   redirect(s.user.mustChangePassword ? "/account?change=1" : "/");
 }
@@ -123,7 +171,7 @@ export async function confirmEnrolment(_: FormState, form: FormData): Promise<Fo
     .update(schema.users)
     .set({ totpEnabled: true, recoveryCodes: rc.hashed })
     .where(eq(schema.users.id, s.userId));
-  await upgradeSession();
+  await upgradeSession({ codeJustChecked: true });
   await audit({ action: "mfa.enrolled", actorId: s.userId, actorEmail: s.user.email, ...(await requestMeta()) });
   return { ok: "Two-factor is on.", codes: rc.plain };
 }
@@ -133,24 +181,37 @@ export async function stepUpAction(_: FormState, form: FormData): Promise<FormSt
   if (!s || !s.mfaPassed) redirect("/login");
   if (!(await hit(`totp:${s.userId}`, 6, 5 * 60))) return { error: "Too many codes tried. Wait 5 minutes." };
   if (!(await acceptTotp(s.user, String(form.get("code") ?? "")))) {
-    await audit({ action: "stepup.fail", actorId: s.userId, actorEmail: s.user.email, ...(await requestMeta()) });
+    const locked = await recordMfaFailure(s.userId, s.user.email, "stepup.fail");
+    if (locked) {
+      await destroySession();
+      redirect("/login");
+    }
     return { error: "That code didn't work." };
   }
   await markStepUp();
   await audit({ action: "stepup.ok", actorId: s.userId, actorEmail: s.user.email, ...(await requestMeta()) });
-  const back = String(form.get("next") ?? "/");
-  redirect(back.startsWith("/") && !back.startsWith("//") ? back : "/");
+  // Only a same-site path: never "//evil", "/\\evil" or an encoded variant (open-redirect guard).
+  redirect(safeNext(form.get("next"), "/"));
 }
 
 export async function changePasswordAction(_: FormState, form: FormData): Promise<FormState> {
   const s = await getSession();
   if (!s || !s.mfaPassed) redirect("/login");
+  if (!(await hit(`pwchange:${s.userId}`, 5, 15 * 60))) return { error: "Too many tries. Wait 15 minutes and try again." };
   const current = String(form.get("current") ?? "");
   const next = String(form.get("next") ?? "");
-  if (!(await verifyPassword(s.user.passwordHash, current))) return { error: "Your current password is wrong." };
+  if (!(await verifyPassword(s.user.passwordHash, current))) {
+    await audit({ action: "password.change_fail", actorId: s.userId, actorEmail: s.user.email, ...(await requestMeta()) });
+    return { error: "Your current password is wrong." };
+  }
   const problem = passwordProblem(next, s.user.email);
   if (problem) return { error: problem };
   if (next !== String(form.get("confirm") ?? "")) return { error: "The two new passwords differ." };
+  if (next === current) return { error: "Choose a password you haven't used here before." };
+  // NIST 800-63B: refuse passwords that appear in known data breaches (k-anonymity check).
+  const seen = await breachCount(next);
+  if (seen && seen > 0)
+    return { error: `That password has appeared in ${seen.toLocaleString("en")} data breaches, so attackers try it first. Please choose a different one.` };
   const db = await getDb();
   await db
     .update(schema.users)
@@ -158,6 +219,8 @@ export async function changePasswordAction(_: FormState, form: FormData): Promis
     .where(eq(schema.users.id, s.userId));
   // Sign out every other device.
   await db.execute(sql`delete from sessions where user_id = ${s.userId} and id <> ${s.id}`);
+  // New session id after a credential change (OWASP Session Management).
+  await upgradeSession();
   await audit({ action: "password.changed", actorId: s.userId, actorEmail: s.user.email, ...(await requestMeta()) });
   return { ok: "Password changed. Other devices were signed out." };
 }
@@ -166,5 +229,6 @@ export async function logoutAction(): Promise<void> {
   const s = await getSession();
   if (s) await audit({ action: "logout", actorId: s.userId, actorEmail: s.user.email, ...(await requestMeta()) });
   await destroySession();
-  redirect("/login");
+  // ?bye=1 makes the proxy send Clear-Site-Data so the browser drops any cached pages.
+  redirect("/login?bye=1");
 }

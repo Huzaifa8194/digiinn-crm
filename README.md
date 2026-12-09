@@ -11,15 +11,17 @@ Internal CRM for Digiinn360: every client is one thread from website lead → de
 ```sh
 npm install
 npm run setup     # creates .env.local with fresh secrets (never overwrites)
-npm run seed      # synthetic demo data in ./.data/pglite (dev server must be stopped)
-npm run dev       # http://localhost:3360 and http://<this-PC's-LAN-IP>:3360
+npm run seed      # synthetic demo data in ./.data/pglite (server must be stopped)
+npm run lan       # production build on http://<this-PC's-LAN-IP>:3360
 ```
+
+For the office network use `npm run lan` (production mode). `npm run dev` is for development on this PC only: the dev server exposes debugging tools and loosens the security policy.
+
+Plain `http://` on the LAN needs `CRM_ALLOW_HTTP=1` in `.env.local` (the session cookie then can't carry the `Secure` flag; browsers refuse it on http). Only do this on a trusted office network. Behind your own HTTPS reverse proxy that overwrites `X-Forwarded-For`, set `CRM_TRUST_PROXY=1` instead so per-device rate limits see real addresses; without it, all office visitors share one limit bucket (safe, but shared).
 
 Demo sign-ins are written to `.data/FIRST-LOGIN.txt` (gitignored). Every account enrols an authenticator app at first sign-in. Re-seeding wipes the local database and issues new passwords.
 
 If other devices can't reach port 3360, allow Node.js through Windows Defender Firewall for **Private** networks only.
-
-Over plain `http://` on the LAN the session cookie can't carry the `Secure` flag (browsers refuse it), so it uses the name `dg_session`; on HTTPS (Vercel) it is `__Host-dg_session` + `Secure`. Use the LAN setup only on a trusted office network.
 
 ## Deploy on Vercel (later)
 

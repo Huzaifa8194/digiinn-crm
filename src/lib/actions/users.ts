@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { and, count, eq, ne } from "drizzle-orm";
 import { z } from "zod";
+import { num } from "@/lib/numbers";
 import { getDb, schema } from "@/db";
 import { audit } from "@/lib/audit";
 import { requireUser, requestMeta } from "@/lib/auth/session";
@@ -78,11 +79,10 @@ const CreateSchema = z.object({
   email: z.email("Enter a valid work email.").max(254),
   role: z.enum(ROLES, "Pick a role."),
   title: z.string().trim().max(120, "Keep the title under 120 characters."),
-  capacityDays: z.coerce
-    .number("Capacity is days per week, like 5 or 4.5.")
+  capacityDays: num(z.number("Capacity is days per week, like 5 or 4.5.")
     .min(0, "Capacity can't be negative.")
     .max(7, "Capacity is at most 7 days a week.")
-    .refine((n) => Number.isInteger(n * 2), "Use whole or half days, like 4.5."),
+    .refine((n) => Number.isInteger(n * 2), "Use whole or half days, like 4.5.")),
 });
 
 export async function createUserAction(_: PeopleState, form: FormData): Promise<PeopleState> {

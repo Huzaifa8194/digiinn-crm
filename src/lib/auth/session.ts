@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { and, eq, gt } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { randomToken, sha256 } from "../crypto";
+import { clientIpFrom } from "../ip";
 
 export const IDLE_MS = 30 * 60 * 1000; // 30 minutes idle
 export const ABSOLUTE_MS = 12 * 60 * 60 * 1000; // 12 hours absolute
@@ -26,11 +27,18 @@ async function isHttps(): Promise<boolean> {
 
 export async function requestMeta() {
   const h = await headers();
-  const ip = (h.get("x-forwarded-for") ?? "").split(",")[0].trim() || h.get("x-real-ip") || "local";
-  return { ip, userAgent: (h.get("user-agent") ?? "").slice(0, 300) };
+  return { ip: clientIpFrom(h), userAgent: (h.get("user-agent") ?? "").slice(0, 300) };
 }
 
-export async function createSession(userId: string, mfaPassed: boolean): Promise<void> {
+/**
+ * A new session. `stepUpAt` is set only when the caller just checked a phone code (`codeJustChecked`),
+ * or carried over unchanged on a rotation, so nothing but a TOTP code ever counts as "confirm it's you".
+ */
+export async function createSession(
+  userId: string,
+  mfaPassed: boolean,
+  opts: { codeJustChecked?: boolean; stepUpAt?: Date | null; expiresAt?: Date } = {},
+): Promise<void> {
   const db = await getDb();
   const token = randomToken();
   const now = Date.now();
@@ -39,8 +47,9 @@ export async function createSession(userId: string, mfaPassed: boolean): Promise
     id: sha256(token),
     userId,
     mfaPassed,
-    stepUpAt: mfaPassed ? new Date(now) : null,
-    expiresAt: new Date(now + ABSOLUTE_MS),
+    stepUpAt: opts.codeJustChecked ? new Date(now) : (opts.stepUpAt ?? null),
+    // A rotation keeps the original 12-hour limit; it never extends it.
+    expiresAt: opts.expiresAt ?? new Date(now + ABSOLUTE_MS),
     ip: meta.ip,
     userAgent: meta.userAgent,
   });
@@ -96,13 +105,21 @@ export async function destroySession(): Promise<void> {
   (await cookies()).delete(await cookieName());
 }
 
-/** Rotate the token (on MFA pass / privilege change) so a pre-auth token can't be replayed. */
-export async function upgradeSession(): Promise<void> {
+/**
+ * Rotate the token (on MFA pass / credential change) so an older token can't be replayed.
+ * Pass `codeJustChecked` only right after a TOTP code was verified; otherwise the existing
+ * step-up time and expiry are carried over unchanged.
+ */
+export async function upgradeSession(opts: { codeJustChecked?: boolean } = {}): Promise<void> {
   const s = await getSession();
   if (!s) return;
   const db = await getDb();
   await db.delete(schema.sessions).where(eq(schema.sessions.id, s.id));
-  await createSession(s.userId, true);
+  await createSession(s.userId, true, {
+    codeJustChecked: opts.codeJustChecked,
+    stepUpAt: s.stepUpAt,
+    expiresAt: opts.codeJustChecked ? undefined : s.expiresAt,
+  });
 }
 
 export async function markStepUp(): Promise<void> {
@@ -116,16 +133,16 @@ export function hasFreshStepUp(s: Session): boolean {
   return !!s.stepUpAt && Date.now() - s.stepUpAt.getTime() < STEP_UP_MS;
 }
 
-/** For pages and actions: a fully signed-in user (password + TOTP), or redirect. */
-export async function requireUser(): Promise<SessionUser & { sessionId: string; stepUpFresh: boolean }> {
+/**
+ * For pages and actions: a fully signed-in user (password + TOTP), or redirect.
+ * Someone still on a temporary password (new account or admin reset) is sent to /account until
+ * they choose their own. Only the shell layout and the /account page pass `allowMustChange`.
+ */
+export async function requireUser(opts: { allowMustChange?: boolean } = {}): Promise<SessionUser & { sessionId: string; stepUpFresh: boolean }> {
   const s = await getSession();
   if (!s) redirect("/login");
   if (!s.user.totpEnabled) redirect("/enroll");
   if (!s.mfaPassed) redirect("/login/verify");
-  // A temporary password (new account or admin reset) must be replaced before anything else.
-  if (s.user.mustChangePassword) {
-    const path = (await headers()).get("x-crm-path") ?? "";
-    if (path !== "/account") redirect("/account?change=1");
-  }
+  if (s.user.mustChangePassword && !opts.allowMustChange) redirect("/account?change=1");
   return { ...s.user, sessionId: s.id, stepUpFresh: hasFreshStepUp(s) };
 }

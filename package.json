@@ -12,7 +12,9 @@
     "db:generate": "drizzle-kit generate",
     "typecheck": "tsc --noEmit",
     "db:migrate": "tsx --env-file-if-exists=.env.local --env-file-if-exists=.env.vercel scripts/migrate.ts",
-    "db:admin": "tsx --env-file-if-exists=.env.local --env-file-if-exists=.env.vercel scripts/create-admin.ts"
+    "db:admin": "tsx --env-file-if-exists=.env.local --env-file-if-exists=.env.vercel scripts/create-admin.ts",
+    "lan": "next build && next start --hostname 0.0.0.0 --port 3360",
+    "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -23,7 +25,7 @@
     "drizzle-orm": "^0.45.4",
     "lucide-react": "^1.87.0",
     "motion": "^14.14.0",
-    "next": "16.5.0",
+    "next": "^16.5.1",
     "otpauth": "^9.6.0",
     "qrcode": "^1.5.4",
     "react": "19.3.1",
@@ -41,8 +43,13 @@
     "@types/ws": "^8.18.2",
     "drizzle-kit": "^0.31.11",
     "eslint": "^10",
-    "eslint-config-next": "16.5.0",
+    "eslint-config-next": "^16.5.1",
     "tsx": "^4.23.15",
     "typescript": "^5"
+  },
+  "overrides": {
+    "@esbuild-kit/core-utils": {
+      "esbuild": "^0.25.12"
+    }
   }
 }

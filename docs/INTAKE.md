@@ -47,6 +47,7 @@ Responses (always `Cache-Control: no-store`, never a cookie):
 | 200 | `{"ok": true, "id": "<uuid>", "duplicate": true}` | Same email + message arrived in the last 10 minutes (a retry or a double submit); nothing new was created. |
 | 400 | `{"ok": false, "error": "Invalid field: email."}` | Not JSON, wrong content type, or a field failed validation. Don't retry. |
 | 401 | `{"ok": false, "error": "Bad signature."}` | Missing/stale timestamp or wrong signature. Check the secret and the server clock. |
+| 409 | `{"ok": false, "error": "This request was already received."}` | Replay protection: each signature is accepted once. Treat as success. Always re-sign (new timestamp) on every retry. |
 | 413 | `{"ok": false, "error": "Body too large."}` | Over 20 KB. |
 | 429 | `{"ok": false, "error": "Too many requests."}` | More than 60 requests from one IP in 10 minutes. |
 | 503 | `{"ok": false, "error": "Intake is not configured."}` | `CRM_INTAKE_SECRET` is missing or shorter than 32 characters on the CRM. Fails closed. |
@@ -64,7 +65,9 @@ python -c "import secrets; print(secrets.token_hex(32))"
 - CRM (Vercel project env, or `.env.local` on the office server): `CRM_INTAKE_SECRET=<value>`
 - Website backend (`../digin-3/backend` env / cPanel environment): `CRM_INTAKE_SECRET=<value>` and `CRM_INTAKE_URL=https://<crm-host>/api/intake`
 
-Minimum 32 characters. Rotate by setting the new value on the CRM and the backend in the same deploy window; requests signed with the old secret get 401 and the website still keeps its own copy of the lead.
+Minimum 32 characters. To rotate without downtime: on the CRM set `CRM_INTAKE_SECRET_PREVIOUS` to the old value and `CRM_INTAKE_SECRET` to the new one; update the website backend; then remove `CRM_INTAKE_SECRET_PREVIOUS`. Both are accepted while it is set.
+
+**Retries:** compute a fresh timestamp and signature for every attempt. Each signature is accepted once (replay protection), so resending the exact same signed request returns 409; that means the first attempt arrived.
 
 ## Calling it from the Django backend
 

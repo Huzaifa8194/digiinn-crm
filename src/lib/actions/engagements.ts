@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
+import { num } from "@/lib/numbers";
 import { getDb, schema } from "@/db";
 import { requireUser, requestMeta } from "@/lib/auth/session";
 import { can, requireCan } from "@/lib/auth/rbac";
@@ -247,7 +248,7 @@ export async function saveGoAction(_: EngFormState, form: FormData): Promise<Eng
 const assetSchema = z.object({
   type: z.enum(ASSET_TYPES),
   label: z.string().trim().min(1, "Every row needs a name, e.g. Customer portal. Fill it in or remove the row.").max(160, "Keep each name under 160 characters."),
-  count: z.coerce.number().int("How many: use whole numbers.").min(0, "How many can't be below zero.").max(1_000_000),
+  count: num(z.number().int("How many: use whole numbers.").min(0, "How many can't be below zero.").max(1_000_000)),
   inScope: z.boolean(),
 });
 const scopeSchema = z.object({
@@ -397,8 +398,8 @@ export async function saveRetestAction(_: EngFormState, form: FormData): Promise
   if ("error" in g) return { error: g.error };
   const p = z
     .object({
-      retestsIncluded: z.coerce.number().int("Use a whole number of re-checks.").min(0, "Re-checks can't be below zero.").max(10, "At most 10 re-checks."),
-      retestWindowDays: z.coerce.number().int("Use whole days.").min(0, "Days can't be below zero.").max(365, "The window is at most 365 days."),
+      retestsIncluded: num(z.number().int("Use a whole number of re-checks.").min(0, "Re-checks can't be below zero.").max(10, "At most 10 re-checks.")),
+      retestWindowDays: num(z.number().int("Use whole days.").min(0, "Days can't be below zero.").max(365, "The window is at most 365 days.")),
     })
     .safeParse({ retestsIncluded: str(form, "retestsIncluded"), retestWindowDays: str(form, "retestWindowDays") });
   if (!p.success) return { error: firstIssue(p.error) };
@@ -525,11 +526,10 @@ const assignSchema = z.object({
   role: z.enum(["lead", "support", "analyst"], "Choose their role on the project."),
   startDate: isoDate,
   endDate: isoDate,
-  daysPerWeek: z.coerce
-    .number()
+  daysPerWeek: num(z.number()
     .min(0.5, "Book at least half a day a week.")
     .max(5, "At most 5 days a week.")
-    .refine((n) => Number.isInteger(n * 2), "Book in half days, e.g. 2.5."),
+    .refine((n) => Number.isInteger(n * 2), "Book in half days, e.g. 2.5.")),
 });
 
 export async function addAssignmentAction(_: EngFormState, form: FormData): Promise<EngFormState> {
@@ -639,11 +639,10 @@ export async function confirmWeekAction(_: EngFormState, form: FormData): Promis
   for (const id of ids) {
     const a = team.find((t) => t.id === id);
     if (!a) return { error: "The team changed while you were editing. Reload the page and confirm again." };
-    const d = z.coerce
-      .number()
+    const d = num(z.number()
       .min(0)
       .max(7)
-      .refine((n) => Number.isInteger(n * 2), "Half days only.")
+      .refine((n) => Number.isInteger(n * 2), "Half days only."))
       .safeParse(form.get(`days_${id}`));
     if (!d.success) return { error: `Check ${a.name}'s days: use half days from 0 to 7.` };
     parts.push(`${a.name.split(" ")[0]} ${d.data.toFixed(1)}d`);

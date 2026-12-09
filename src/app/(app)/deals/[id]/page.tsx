@@ -6,6 +6,7 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth/session";
 import { can, requireCan } from "@/lib/auth/rbac";
 import { getDeal, type DealDetail } from "@/lib/data/deals";
+import { canWorkOn } from "@/lib/data/engagements";
 import { BallLegend, BallMark, CallMark, Due, LineChip, Over } from "@/components/marks";
 import { PageGuide, Term, Visibility } from "@/components/help";
 import { FlashFromUrl } from "@/components/feedback";
@@ -50,6 +51,10 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
   const { deal, account } = d;
   const canEdit = can(user.role, "dealEdit");
   const canDecide = can(user.role, "handoverDecide");
+  // Once accepted, the handover form (access, restrictions, who approves testing, scope, promises) is
+  // for admins and the project team only. Before that, Delivery must read it to decide.
+  const packetVisible =
+    deal.handover !== "accepted" || user.role === "admin" || (d.engagement ? (await canWorkOn(user, d.engagement.id)).ok : false);
   const isWon = deal.stage === "Won";
   const isLost = deal.stage === LOST;
   const foreign = deal.currency !== "PKR";
@@ -152,7 +157,7 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
             </p>
           )}
 
-          {isWon && <HandoverSection d={d} canEdit={canEdit} canDecide={canDecide} />}
+          {isWon && <HandoverSection d={d} canEdit={canEdit} canDecide={canDecide} packetVisible={packetVisible} />}
 
           {canEdit ? (
             <section className="panel" aria-labelledby="dd-move">
@@ -622,9 +627,10 @@ const PACKET_GROUPS: { title: string; rows: [keyof NonNullable<DealDetail["packe
   { title: "Anything promised", rows: [["salesPromises", "Extra promises"]] },
 ];
 
-function HandoverSection({ d, canEdit, canDecide }: { d: DealDetail; canEdit: boolean; canDecide: boolean }) {
+function HandoverSection({ d, canEdit, canDecide, packetVisible }: { d: DealDetail; canEdit: boolean; canDecide: boolean; packetVisible: boolean }) {
   const { deal, packet } = d;
-  const data = packet?.data ?? {};
+  // Hidden fields never leave the server: when the viewer may not see the form, render nothing from it.
+  const data = packetVisible ? (packet?.data ?? {}) : {};
   const submitted = !!packet?.submittedAt;
   const status = deal.handover;
   const clock = clockText(deal.handoverDue);
@@ -666,7 +672,9 @@ function HandoverSection({ d, canEdit, canDecide }: { d: DealDetail; canEdit: bo
               Sales fills it in and sends it <span aria-hidden>→</span> Delivery has 3 working days to accept it <span aria-hidden>→</span> the
               project opens.
             </p>
-            <Visibility>Sales, Delivery and admins can see this form</Visibility>
+            <Visibility>
+              {status === "accepted" ? "Admins and the project team can see this form" : "Sales, Delivery and admins can see this form"}
+            </Visibility>
           </div>
         </div>
 
@@ -704,7 +712,9 @@ function HandoverSection({ d, canEdit, canDecide }: { d: DealDetail; canEdit: bo
           <p className="msg info">Sales hasn&apos;t sent the form yet. Delivery&apos;s clock: {clock.text}. You can decide once it arrives.</p>
         )}
 
-        {editable ? (
+        {!packetVisible ? (
+          <p className="msg info">The handover form is visible to the project team.</p>
+        ) : editable ? (
           <HandoverForm dealId={deal.id} data={data} />
         ) : (
           <>

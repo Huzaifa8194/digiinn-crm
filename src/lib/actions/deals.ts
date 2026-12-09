@@ -51,8 +51,8 @@ const optText = (n: number) =>
     .trim()
     .max(n)
     .transform((v) => v || null);
-const money = z.coerce.number().finite().min(0).max(1e12);
-const fx = z.coerce.number().finite().gt(0).max(100_000);
+const money = num(z.number().finite().min(0).max(1e12));
+const fx = num(z.number().finite().gt(0).max(100_000));
 
 const firstIssue = (e: z.ZodError, labels: Record<string, string> = {}) => {
   const i = e.issues[0];
@@ -79,6 +79,9 @@ async function withRef<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
     }
   }
 }
+
+/** Thrown inside a handover transaction when the deal is no longer waiting, so nothing is written. */
+class HandoverTaken extends Error {}
 
 async function loadDeal(id: string) {
   const db = await getDb();
@@ -119,7 +122,7 @@ const NewDealBase = z.object({
     triggerDeadline: optDate,
     budgetHolder: optText(120),
     procurementRoute: optText(120),
-    effortDays: z.union([z.literal(""), z.coerce.number().min(0).max(9999)]),
+    effortDays: z.union([z.literal(""), num(z.number().min(0).max(9999))]),
     tenderNumber: optText(80),
     tenderPrebid: optDate,
     tenderSubmission: optDate,
@@ -414,7 +417,7 @@ export async function createProposal(_: ActionState, form: FormData): Promise<Ac
       dealId: uuid,
       currency: z.enum(CURRENCIES),
       fxRate: fx,
-      discountPct: z.coerce.number().finite().min(0).max(100),
+      discountPct: num(z.number().finite().min(0).max(100)),
       validUntil: optDate,
     })
     .safeParse({
@@ -432,7 +435,7 @@ export async function createProposal(_: ActionState, form: FormData): Promise<Ac
   if (items.length > 30) return { error: "A proposal can have up to 30 lines. Combine some lines and try again." };
   const Line = z.object({
     item: z.string().min(1).max(160),
-    days: z.union([z.literal(""), z.coerce.number().min(0).max(999)]),
+    days: z.union([z.literal(""), num(z.number().min(0).max(999))]),
     amount: money,
   });
   const lines: { item: string; days?: number; amount: number }[] = [];
@@ -518,6 +521,13 @@ export async function approveProposal(_: ActionState, form: FormData): Promise<A
   if (p.status !== "draft") return { error: "This proposal isn't waiting for approval any more. Refresh the page." };
   const deal = await loadDeal(p.dealId);
   if (!deal) return { error: "This deal no longer exists." };
+  // Approving a discount above the limit is admin-sensitive: it needs a fresh "Confirm it's you".
+  if (!user.stepUpFresh)
+    return {
+      error: "Confirm it's you first: approving a discount above the limit needs a fresh sign-in check. Then press Approve again.",
+      href: `/step-up?next=${encodeURIComponent(`/deals/${deal.id}`)}&why=approve-discount`,
+      hrefLabel: "Confirm it's you",
+    };
   await db.transaction(async (tx) => {
     await tx
       .update(schema.proposals)
@@ -574,7 +584,7 @@ const PacketInput = z.object({
   restrictions: z.string().trim().max(1000),
   access: z.string().trim().max(1000),
   authSigner: z.string().trim().max(120),
-  retestsIncluded: z.union([z.literal(""), z.coerce.number().int().min(0).max(10)]),
+  retestsIncluded: z.union([z.literal(""), num(z.number().int().min(0).max(10))]),
   reportFormat: z.string().trim().max(200),
   readout: z.boolean(),
   salesPromises: z.string().trim().max(1500),
@@ -680,34 +690,50 @@ export async function acceptHandover(_: ActionState, form: FormData): Promise<Ac
   const [account] = await db.select().from(schema.accounts).where(eq(schema.accounts.id, deal.accountId)).limit(1);
   const becameClient = account && account.kind !== "client";
 
-  const eng = await withRef(async (tx) => {
-    const ref = await nextRef(tx, "EN");
-    const [e] = await tx
-      .insert(schema.engagements)
-      .values({
-        ref,
-        dealId: deal.id,
-        accountId: deal.accountId,
-        type,
-        title: deal.title,
-        state: firstState,
-        leadUserId: user.id,
-        retestsIncluded: data.retestsIncluded ?? (type === "pentest" ? 1 : 0),
-        authSigner: type === "pentest" ? data.authSigner ?? null : null,
-      })
-      .returning({ id: schema.engagements.id });
-    await tx.update(schema.deals).set({ handover: "accepted", updatedAt: now }).where(eq(schema.deals.id, deal.id));
-    await tx.update(schema.handovers).set({ decidedById: user.id, decidedAt: now, rejectReason: null }).where(eq(schema.handovers.dealId, deal.id));
-    await tx
-      .update(schema.accounts)
-      .set({ kind: "client", ...(account?.ownerId ? {} : { ownerId: user.id }) })
-      .where(eq(schema.accounts.id, deal.accountId));
-    await tx.insert(schema.stageEvents).values({ entityType: "engagement", entityId: e.id, accountId: deal.accountId, fromStage: null, toStage: firstState, byId: user.id, at: now });
-    if (becameClient)
-      await tx.insert(schema.stageEvents).values({ entityType: "account", entityId: deal.accountId, accountId: deal.accountId, fromStage: account.kind, toStage: "client", byId: user.id, at: now });
-    await tx.insert(schema.touches).values({ accountId: deal.accountId, dealId: deal.id, engagementId: e.id, kind: "note", ball: null, note: `Handover accepted; ${ref} opened`, userId: user.id, at: now });
-    return { id: e.id, ref };
-  });
+  let eng: { id: string; ref: string };
+  try {
+    eng = await withRef(async (tx) => {
+      // Claim the handover first, only if it is still waiting. Two people pressing Accept at once:
+      // the second finds no pending row, so the transaction rolls back and no second project opens.
+      const claimed = await tx
+        .update(schema.deals)
+        .set({ handover: "accepted", updatedAt: now })
+        .where(and(eq(schema.deals.id, deal.id), eq(schema.deals.handover, "pending")))
+        .returning({ id: schema.deals.id });
+      if (claimed.length === 0) throw new HandoverTaken();
+      const ref = await nextRef(tx, "EN");
+      const [e] = await tx
+        .insert(schema.engagements)
+        .values({
+          ref,
+          dealId: deal.id,
+          accountId: deal.accountId,
+          type,
+          title: deal.title,
+          state: firstState,
+          leadUserId: user.id,
+          retestsIncluded: data.retestsIncluded ?? (type === "pentest" ? 1 : 0),
+          authSigner: type === "pentest" ? data.authSigner ?? null : null,
+        })
+        .returning({ id: schema.engagements.id });
+      await tx.update(schema.handovers).set({ decidedById: user.id, decidedAt: now, rejectReason: null }).where(eq(schema.handovers.dealId, deal.id));
+      await tx
+        .update(schema.accounts)
+        .set({ kind: "client", ...(account?.ownerId ? {} : { ownerId: user.id }) })
+        .where(eq(schema.accounts.id, deal.accountId));
+      await tx.insert(schema.stageEvents).values({ entityType: "engagement", entityId: e.id, accountId: deal.accountId, fromStage: null, toStage: firstState, byId: user.id, at: now });
+      if (becameClient)
+        await tx.insert(schema.stageEvents).values({ entityType: "account", entityId: deal.accountId, accountId: deal.accountId, fromStage: account.kind, toStage: "client", byId: user.id, at: now });
+      await tx.insert(schema.touches).values({ accountId: deal.accountId, dealId: deal.id, engagementId: e.id, kind: "note", ball: null, note: `Handover accepted; ${ref} opened`, userId: user.id, at: now });
+      return { id: e.id, ref };
+    });
+  } catch (err) {
+    if (err instanceof HandoverTaken) {
+      refresh(deal.id, true);
+      return { error: "Someone else already accepted this handover." };
+    }
+    throw err;
+  }
 
   const meta = await requestMeta();
   await audit({ actorId: user.id, actorEmail: user.email, action: "deal.handover.accept", entityType: "deal", entityId: deal.id, fields: ["handover", "decidedById", "decidedAt"], detail: `${deal.ref} → ${eng.ref}`, ...meta });
@@ -742,15 +768,31 @@ export async function rejectHandover(_: ActionState, form: FormData): Promise<Ac
   if (deal.stage !== "Won" || deal.handover !== "pending") return { error: "There's no handover waiting on this deal any more. Refresh the page." };
   const db = await getDb();
   const now = new Date();
-  await db.transaction(async (tx) => {
-    await tx.update(schema.deals).set({ handover: "rejected", updatedAt: now }).where(eq(schema.deals.id, dealId));
-    // Clearing submittedAt hands the packet back to sales for editing.
-    await tx
-      .update(schema.handovers)
-      .set({ decidedById: user.id, decidedAt: now, rejectReason: reason, submittedAt: null })
-      .where(eq(schema.handovers.dealId, dealId));
-    await tx.insert(schema.touches).values({ accountId: deal.accountId, dealId, kind: "note", ball: null, note: `Handover rejected by Delivery: ${reason}`, userId: user.id, at: now });
-  });
+  let taken = false;
+  await db
+    .transaction(async (tx) => {
+      // Only a handover that is still waiting can be sent back (someone may have decided it meanwhile).
+      const claimed = await tx
+        .update(schema.deals)
+        .set({ handover: "rejected", updatedAt: now })
+        .where(and(eq(schema.deals.id, dealId), eq(schema.deals.handover, "pending")))
+        .returning({ id: schema.deals.id });
+      if (claimed.length === 0) throw new HandoverTaken();
+      // Clearing submittedAt hands the packet back to sales for editing.
+      await tx
+        .update(schema.handovers)
+        .set({ decidedById: user.id, decidedAt: now, rejectReason: reason, submittedAt: null })
+        .where(eq(schema.handovers.dealId, dealId));
+      await tx.insert(schema.touches).values({ accountId: deal.accountId, dealId, kind: "note", ball: null, note: `Handover rejected by Delivery: ${reason}`, userId: user.id, at: now });
+    })
+    .catch((err: unknown) => {
+      if (err instanceof HandoverTaken) taken = true;
+      else throw err;
+    });
+  if (taken) {
+    refresh(dealId, true);
+    return { error: "Someone else already decided this handover. Refresh the page to see where it stands." };
+  }
   await audit({ actorId: user.id, actorEmail: user.email, action: "deal.handover.reject", entityType: "deal", entityId: dealId, fields: ["handover", "rejectReason"], ...(await requestMeta()) });
   refresh(dealId, true);
   return {
@@ -766,9 +808,10 @@ export async function openRenewalDeal(_: ActionState, form: FormData): Promise<A
   requireCan(user, "dealEdit");
   const key = get(form, "key");
   if (!/^(lic|con|ren|pen|aud|fnd|rtw):[0-9a-f-]{36}$/i.test(key)) return { error: "We couldn't tell which renewal this is. Refresh the page and try again." };
-  // Re-derive the item on the server; the browser only names it. Derived with sales wording so the
-  // reason copied into the deal (which sales will read) never carries finding counts or titles.
-  const item = (await getRadar({ role: "sales" }, 120)).find((i) => i.key === key);
+  // Re-derive the item on the server as this user sees it (so sales can't open a deal from a findings or
+  // retest-window item they aren't shown); the browser only names it. Neutral wording, so the reason
+  // copied into the deal (which sales will read) never carries finding counts or titles.
+  const item = (await getRadar(user, 120, { neutralWording: true })).find((i) => i.key === key);
   if (!item) return { error: "That renewal is no longer on the list (it may have been dealt with). Refresh the page." };
   if (item.openDeal)
     return { error: `A deal is already open for this: ${item.openDeal.ref}.`, href: `/deals/${item.openDeal.id}`, hrefLabel: `Open ${item.openDeal.ref}` };

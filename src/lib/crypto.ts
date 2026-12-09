@@ -19,7 +19,8 @@ export function encrypt(plain: string): string {
 
 export function decrypt(blob: string): string {
   const [iv, tag, ct] = blob.split(".").map((p) => Buffer.from(p, "base64url"));
-  const d = createDecipheriv("aes-256-gcm", encKey(), iv);
+  if (iv?.length !== 12 || tag?.length !== 16 || !ct) throw new Error("Malformed ciphertext.");
+  const d = createDecipheriv("aes-256-gcm", encKey(), iv, { authTagLength: 16 });
   d.setAuthTag(tag);
   return Buffer.concat([d.update(ct), d.final()]).toString("utf8");
 }

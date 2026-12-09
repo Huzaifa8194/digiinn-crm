@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getDb, schema } from "@/db";
 import { audit } from "@/lib/audit";
 import { hit } from "@/lib/ratelimit";
+import { clientIpFrom } from "@/lib/ip";
 
 /**
  * POST /api/intake — server-to-server lead intake from digiinn360.com's Django backend.
@@ -58,9 +59,7 @@ const IntakeLead = z.object({
   source_page: opt(200),
 });
 
-function clientIp(req: Request): string {
-  return (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || req.headers.get("x-real-ip") || "local";
-}
+const clientIp = (req: Request) => clientIpFrom(req.headers);
 
 /** Reads at most `max` bytes; returns null when the body is larger. */
 async function readCapped(req: Request, max: number): Promise<Buffer | null> {
@@ -110,9 +109,19 @@ export async function POST(req: Request): Promise<Response> {
   }
   const raw = await readCapped(req, MAX_BYTES);
   if (raw === null) return reply(413, { ok: false, error: "Body too large." });
-  if (!signatureOk(secret, timestamp, raw, signature)) {
+  // Key rotation: the previous secret keeps working until it's removed from the environment.
+  const previous = process.env.CRM_INTAKE_SECRET_PREVIOUS ?? "";
+  const signed = signatureOk(secret, timestamp, raw, signature) || (previous.length >= 32 && signatureOk(previous, timestamp, raw, signature));
+  if (!signed) {
     await audit({ action: "lead.intake_rejected", entityType: "lead", detail: "bad signature", ip, userAgent: (req.headers.get("user-agent") ?? "").slice(0, 300) });
     return reply(401, { ok: false, error: "Bad signature." });
+  }
+
+  // Replay protection: a signature is accepted once. Anyone who captures a signed request
+  // can't resend it inside the 5-minute window (the window covers ±300 s, so 600 s here).
+  if (!(await hit(`intake:sig:${signature.toLowerCase()}`, 1, 2 * SKEW_S))) {
+    await audit({ action: "lead.intake_rejected", entityType: "lead", detail: "replayed signature", ip });
+    return reply(409, { ok: false, error: "This request was already received." });
   }
 
   // 3. Validate.

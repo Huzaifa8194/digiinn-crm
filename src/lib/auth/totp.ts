@@ -37,8 +37,11 @@ export function newRecoveryCodes(n = 10) {
 }
 
 /** Returns the remaining hashed codes if `code` matched one, else null. */
+/** How a backup code is stored (codes carry ~50 random bits, so a fast hash is enough). */
+export const recoveryHash = (code: string) => sha256(code.trim().toUpperCase());
+
 export function consumeRecoveryCode(hashed: string[], code: string): string[] | null {
-  const h = sha256(code.trim().toUpperCase());
+  const h = recoveryHash(code);
   if (!hashed.includes(h)) return null;
   return hashed.filter((x) => x !== h);
 }

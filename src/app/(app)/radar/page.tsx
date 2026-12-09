@@ -141,7 +141,7 @@ export default async function RadarPage() {
             </div>
             <p className="rd-section-note">
               <span>We open a renewal deal 90 days before the date (120 days for audits), so there&apos;s time to agree the next round.</span>
-              {user.role !== "sales" && <Visibility>Security problem counts are shown to Delivery and admins only</Visibility>}
+              {user.role !== "sales" && <Visibility>Security problems and re-check windows show only to admins and each client&apos;s project team</Visibility>}
             </p>
             <div className="table-wrap">
               <table className="tbl rd-tbl">
